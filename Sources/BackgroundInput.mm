@@ -2,12 +2,18 @@
 #import <ApplicationServices/ApplicationServices.h>
 #import <Carbon/Carbon.h>
 
+#include <chrono>
 #include <vector>
 
 #include "Composition.hpp"
 #import "SettingsWindow.h"
 
 namespace {
+using TapClock = std::chrono::steady_clock;
+// The AX timeout applies to one IPC, not the whole event. Reserve time for
+// selection verification and rollback before starting to change the editor.
+constexpr float kAXTimeout = 0.015f;
+constexpr auto kReadBudget = std::chrono::milliseconds(35);
 constexpr int64_t kOwnEvent = 0x4754563033;
 constexpr auto kCommandFlags = kCGEventFlagMaskCommand | kCGEventFlagMaskControl |
                                kCGEventFlagMaskAlternate;
@@ -27,13 +33,7 @@ bool isElement(id value) {
 
 id focusedElement(AXUIElementRef system) {
     id focused = attribute(system, kAXFocusedUIElementAttribute);
-    if (isElement(focused)) {
-        return focused;
-    }
-    id application = attribute(system, kAXFocusedApplicationAttribute);
-    return isElement(application)
-        ? attribute((__bridge AXUIElementRef)application, kAXFocusedUIElementAttribute)
-        : nil;
+    return isElement(focused) ? focused : nil;
 }
 
 bool selection(AXUIElementRef element, CFRange &range) {
@@ -84,9 +84,9 @@ NSString *stringForRange(AXUIElementRef element, CFRange range) {
 // Some rich text controls expose the requested text range without exposing a
 // usable AXValue for the entire editor.
 NSString *replaceWord(AXUIElementRef element, NSString *before, NSString *after,
-                      CGEventTapProxy proxy) {
+                      CGEventTapProxy proxy, TapClock::time_point deadline) {
     CFRange selected{};
-    if (!selection(element, selected)) {
+    if (TapClock::now() >= deadline || !selection(element, selected)) {
         return @"Ô nhập không cung cấp vị trí con trỏ";
     }
     const auto caret = static_cast<NSUInteger>(selected.location);
@@ -96,21 +96,24 @@ NSString *replaceWord(AXUIElementRef element, NSString *before, NSString *after,
     }
 
     const NSUInteger start = caret - before.length;
-    id value = attribute(element, kAXValueAttribute);
-    NSString *text = [value isKindOfClass:NSAttributedString.class] ? [value string] : value;
-    BOOL matches = [text isKindOfClass:NSString.class] && caret <= text.length &&
-        selectionLength <= text.length - caret &&
-        [[text substringWithRange:NSMakeRange(start, before.length)] isEqualToString:before];
-
-    if (!matches) {
-        // Read through the selection as well to validate the offsets used for
-        // both the word and any inline completion.
-        NSString *rangeText = stringForRange(element, CFRangeMake(start, before.length + selectionLength));
-        matches = rangeText != nil && rangeText.length == before.length + selectionLength &&
-            [rangeText hasPrefix:before];
+    if (TapClock::now() >= deadline) return @"Ô nhập phản hồi chậm";
+    const NSRange word = NSMakeRange(start, before.length);
+    NSString *rangeText = stringForRange(element, CFRangeMake(start, before.length + selectionLength));
+    BOOL matches = rangeText != nil && rangeText.length == before.length + selectionLength &&
+        [rangeText hasPrefix:before];
+    if (!rangeText && TapClock::now() < deadline) {
+        id value = attribute(element, kAXValueAttribute);
+        NSString *text = [value isKindOfClass:NSAttributedString.class] ? [value string] : value;
+        matches = [text isKindOfClass:NSString.class] && caret <= text.length &&
+            selectionLength <= text.length - caret &&
+            [[text substringWithRange:word] isEqualToString:before];
     }
     if (!matches) {
         return @"Không xác nhận được chữ trước con trỏ";
+    }
+
+    if (TapClock::now() >= deadline || IsSecureEventInputEnabled()) {
+        return @"Không sửa chữ khi ô nhập phản hồi chậm hoặc được bảo vệ";
     }
 
     NSUInteger prefix = 0;
@@ -147,14 +150,15 @@ NSString *replaceWord(AXUIElementRef element, NSString *before, NSString *after,
         failure = @"Ô nhập không cho chọn vùng sửa";
     } else {
         CFRange actual{};
-        if (selection(element, actual) &&
-            actual.location == target.location && actual.length == target.length) {
+        if (!IsSecureEventInputEnabled() && selection(element, actual) &&
+            actual.location == target.location && actual.length == target.length &&
+            !IsSecureEventInputEnabled()) {
             // Send an ordinary text edit so search and address bars can rerun
             // their own completion against the changed query.
             CGEventTapPostEvent(proxy, keyDown);
             CGEventTapPostEvent(proxy, keyUp);
         } else {
-            selectRange(element, selected);
+            if (!IsSecureEventInputEnabled()) selectRange(element, selected);
             failure = @"Ô nhập chưa xác nhận vùng sửa";
         }
     }
@@ -181,6 +185,7 @@ static CGEventRef intercept(CGEventTapProxy proxy, CGEventType type, CGEventRef 
     BOOL _vietnamese;
     AXUIElementRef _accessibility;
     id _wordOwner;
+    BOOL _passThroughWord;
     CFMachPortRef _tap;
     CFRunLoopSourceRef _tapSource;
     NSTimer *_permissionTimer;
@@ -194,7 +199,7 @@ static CGEventRef intercept(CGEventTapProxy proxy, CGEventType type, CGEventRef 
 - (void)applicationDidFinishLaunching:(NSNotification *)notification {
     _vietnamese = NO;
     _accessibility = AXUIElementCreateSystemWide();
-    AXUIElementSetMessagingTimeout(_accessibility, 0.10f);
+    AXUIElementSetMessagingTimeout(_accessibility, kAXTimeout);
 
     _status = [NSStatusBar.systemStatusBar statusItemWithLength:NSVariableStatusItemLength];
     _status.button.title = @"EN…";
@@ -297,6 +302,7 @@ static CGEventRef intercept(CGEventTapProxy proxy, CGEventType type, CGEventRef 
 - (void)resetWord {
     _composition.reset();
     _wordOwner = nil;
+    _passThroughWord = NO;
 }
 
 - (CGEventRef)handleEvent:(CGEventRef)event type:(CGEventType)type proxy:(CGEventTapProxy)proxy {
@@ -316,6 +322,11 @@ static CGEventRef intercept(CGEventTapProxy proxy, CGEventType type, CGEventRef 
         return event;
     }
 
+    if (IsSecureEventInputEnabled()) {
+        [self resetWord];
+        return event;
+    }
+    const auto deadline = TapClock::now() + kReadBudget;
     const CGEventFlags flags = CGEventGetFlags(event);
     const auto keyCode = CGEventGetIntegerValueField(event, kCGKeyboardEventKeycode);
     if (keyCode == kVK_ANSI_Z && (flags & kShortcutModifiers) == kCGEventFlagMaskAlternate) {
@@ -327,7 +338,7 @@ static CGEventRef intercept(CGEventTapProxy proxy, CGEventType type, CGEventRef 
         return nullptr;
     }
 
-    if (!_vietnamese || (flags & kCommandFlags) != 0 || IsSecureEventInputEnabled()) {
+    if (!_vietnamese || (flags & kCommandFlags) != 0) {
         [self resetWord];
         return event;
     }
@@ -340,6 +351,7 @@ static CGEventRef intercept(CGEventTapProxy proxy, CGEventType type, CGEventRef 
         return event;
     }
 
+    if (_passThroughWord) return event;
     const UniChar key = keys[0];
     const std::string before = _composition.text();
     _composition.type(static_cast<char>(key), (flags & kCGEventFlagMaskShift) != 0,
@@ -354,18 +366,26 @@ static CGEventRef intercept(CGEventTapProxy proxy, CGEventType type, CGEventRef 
     if (!isElement(focused)) {
         _lastEdit.title = @"Không đọc được ô đang nhập";
         [self resetWord];
+        _passThroughWord = YES;
         return event;
     }
     AXUIElementRef field = (__bridge AXUIElementRef)focused;
     if (_wordOwner != nil && !CFEqual((__bridge CFTypeRef)_wordOwner, field)) {
         _lastEdit.title = @"Ô nhập đã đổi khi đang gõ";
         [self resetWord];
+        _passThroughWord = YES;
         return event;
     }
     if (_wordOwner == nil) {
-        NSString *subrole = attribute(field, kAXSubroleAttribute);
-        if ([subrole isEqual:(__bridge NSString *)kAXSecureTextFieldSubrole]) {
+        CFTypeRef rawSubrole = nullptr;
+        const AXError subroleStatus = TapClock::now() < deadline
+            ? AXUIElementCopyAttributeValue(field, kAXSubroleAttribute, &rawSubrole) : kAXErrorCannotComplete;
+        id subrole = CFBridgingRelease(rawSubrole);
+        if ((subroleStatus != kAXErrorSuccess && subroleStatus != kAXErrorNoValue &&
+             subroleStatus != kAXErrorAttributeUnsupported) ||
+            [subrole isEqual:(__bridge NSString *)kAXSecureTextFieldSubrole]) {
             [self resetWord];
+            _passThroughWord = YES;
             return event;
         }
         _wordOwner = focused;
@@ -374,12 +394,15 @@ static CGEventRef intercept(CGEventTapProxy proxy, CGEventType type, CGEventRef 
     if (plain) {
         return event;
     }
-    NSString *failure = replaceWord(field, wordString(before), wordString(after), proxy);
+    // A posted edit is not a confirmed one. If the next edit sees the old
+    // selection/text, leave the original key alone and do not retry blindly.
+    NSString *failure = replaceWord(field, wordString(before), wordString(after), proxy, deadline);
     _lastEdit.title = failure ?: @"Đã gửi chữ thay thế";
     if (failure == nil) {
         return nullptr;
     }
     [self resetWord];
+    _passThroughWord = YES;
     return event;
 }
 

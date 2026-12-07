@@ -46,5 +46,26 @@ int main() {
     type(word, "terr");
     assert(word.text() == "ter");
 
+    word.reset();
+    const std::string longPrefix(260, 'b');
+    type(word, longPrefix + "ter");
+    assert(word.text() == longPrefix + "ter");
+    for (std::size_t remaining = longPrefix.size() + 3; remaining > 0; --remaining) {
+        word.backspace();
+        assert(word.text().size() == remaining - 1);
+    }
+    type(word, "ter");
+    assert(word.text() == "tẻ");
+
+    word.reset();
+    type(word, "ter" + longPrefix);
+    assert(word.text() == "tẻ" + longPrefix);
+    for (std::size_t remaining = longPrefix.size(); remaining > 0; --remaining) {
+        word.backspace();
+    }
+    assert(word.text() == "tẻ");
+    word.backspace();
+    assert(word.text() == "t");
+
     std::cout << "UniKey composition checks passed\n";
 }

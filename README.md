@@ -1,25 +1,22 @@
 # Tkey
 
-Tkey là bộ gõ Telex chạy nền cho macOS 13 trở lên, dùng lõi UniKey.
+Tkey là bộ gõ Telex cho macOS 13 trở lên, dùng lõi UniKey. **Tkey IMK** là bản ưu tiên phát triển và có trình tự cập nhật. Không chạy đồng thời hai bản vì chúng dùng chung phím tắt.
 
-1. Đưa `Tkey.app` vào thư mục **Ứng dụng** rồi mở app. Nếu bản Gõ Tiếng Việt Nền đang chạy, thoát bản đó trước.
-2. Bật **Tkey** trong **Cài đặt hệ thống → Quyền riêng tư & Bảo mật → Trợ năng**. Chọn nguồn nhập **ABC** của macOS.
-3. Khi thanh menu hiện **EN**, bấm **Option + Z** để chuyển sang **VI**.
-4. Để Tkey tự mở khi đăng nhập, vào **EN/VI → Cài đặt… → Mở khi đăng nhập**. Nếu macOS yêu cầu phê duyệt, mở **Mục đăng nhập** từ nút trong bảng cài đặt.
+## Tkey.app chạy nền (bản cũ, 0.4.0)
 
-Để build lại, chạy `bash build-tkey.sh` trên Mac có Xcode Command Line Tools. App Universal được tạo tại `build/Tkey.app` với chữ ký ad-hoc. Chạy `bash test.sh` để kiểm tra lõi soạn chữ.
+Bản dùng Event Tap được giữ để tương thích, không có tự cập nhật. Để thử, build bằng `bash build-tkey.sh`, mở `build/Tkey.app`, cấp quyền Trợ năng và chọn nguồn nhập **ABC**. Dùng **Option + Z** để chuyển VI/EN. Có thể bật mở lúc đăng nhập ở **EN/VI → Cài đặt…**.
 
-Tkey thử xác minh ô nhập và vùng chữ qua API Trợ năng trước khi thay chữ. Nếu không xác minh được, Tkey chuyển tiếp phím gốc. Khi macOS dừng nhận phím do quá thời gian, dùng mục **Bật lại nhận phím** trên thanh menu.
+Nếu ứng dụng đích phản hồi chậm hoặc chưa xác nhận lần đổi dấu trước, bản chạy nền để phím hiện tại và phần còn lại của từ đi qua, không thử thay chữ theo vị trí chưa xác nhận. Nếu macOS dừng Event Tap, chọn **Bật lại nhận phím**. Nên dùng Tkey IMK nếu thường gặp tình trạng này.
 
 ## Bản thử Tkey IMK 0.4.8
 
 Tkey IMK là nguồn nhập macOS dùng lõi UniKey Telex và bắt đầu ở tiếng Việt. Bấm **Option + Z** khi nguồn nhập **Tkey IMK** đang được chọn để chuyển Việt / Anh. Thoát bản Tkey chạy nền trước khi thử vì cả hai bản dùng cùng phím tắt.
 
-Thanh menu hiện **VI** khi bật Telex và **EN** khi gõ tiếng Anh. Chỉ báo ẩn khi chuyển sang nguồn nhập khác. Trong menu nguồn nhập, nhận ra Tkey bằng biểu tượng **T** và chữ **u** nhỏ.
+Thanh menu hiện **VI** khi bật Telex và **EN** khi gõ tiếng Anh. Bấm biểu tượng để chọn tiếng Việt hoặc tiếng Anh và xem phiên bản hiện tại. Phím tắt dùng vị trí phím Z trên bàn phím US; khi dùng layout khác, có thể chọn chế độ bằng menu. Chỉ báo ẩn khi chuyển sang nguồn nhập khác. Trong menu nguồn nhập, nhận ra Tkey bằng biểu tượng **T** và chữ **u** nhỏ.
 
 ### Cập nhật
 
-Trong menu **VI / EN**, chọn **Kiểm tra cập nhật…**. Tkey kiểm tra trực tiếp bản phát hành công khai tại `ludarao/tkey`. Từ 0.4.6, tính năng này hoạt động ngay khi có mạng, không cần GitHub CLI hay tài khoản GitHub. Khi Tkey đang chạy, cứ mỗi sáu giờ menu sẽ tự kiểm tra lại.
+Trong menu **VI / EN**, chọn **Kiểm tra cập nhật…**. Tkey kiểm tra trực tiếp bản phát hành công khai tại `ludarao/tkey`. Từ 0.4.6, tính năng này hoạt động ngay khi có mạng, không cần GitHub CLI hay tài khoản GitHub. Tkey chỉ đọc bản ổn định được GitHub đánh dấu là mới nhất, một yêu cầu mỗi lần. Sau lần kiểm tra thành công, Tkey đợi sáu giờ; nếu lỗi mạng, Tkey thử lại sau khoảng 15–18 phút. Nếu bấm kiểm tra khi đang có lần kiểm tra nền, menu hiện trạng thái chờ và sẽ báo kết quả của cùng lần kiểm tra.
 
 Nếu có bản mới, chọn **Tải và cài**. Từ 0.4.8, Tkey xác thực chữ ký phát hành bằng khóa công khai nhúng trong app và đối chiếu SHA-256 trước khi giải nén. Trình cập nhật nhận tối đa 16 MiB tải về và 64 MiB dữ liệu giải nén. Sau khi kiểm tra bundle, Tkey thay app trong `~/Library/Input Methods` và mở lại bộ gõ. Cài 0.4.8 thủ công một lần từ [GitHub Releases](https://github.com/ludarao/tkey/releases/tag/v0.4.8) để có trình cập nhật mới.
 
@@ -27,13 +24,13 @@ Khi phát hành bản tiếp theo, tăng phiên bản trong `Info.plist` rồi c
 
 Tkey ưu tiên nhập chữ trực tiếp. Khi ô nhập không cung cấp con trỏ hay vùng chữ có thể kiểm tra, Tkey chuyển sang chế độ chữ đang soạn để giữ hỗ trợ Telex.
 
-Khi macOS bật Secure Event Input, Tkey xóa trạng thái đang soạn và chuyển tiếp phím nguyên gốc.
+Khi macOS bật Secure Event Input, Tkey không xử lý phím hay đổi VI/EN. Nếu một app giữ Secure Event Input và làm ảnh hưởng ô nhập khác, thoát ô nhập được bảo vệ hoặc tắt Secure Keyboard Entry trong chính app đang bật nếu không còn cần; Tkey không vô hiệu hóa cơ chế bảo mật của macOS.
 
 Trong Spotlight, Tkey áp dụng Telex trực tiếp vào truy vấn để giữ gợi ý tên ứng dụng ngay trong ô tìm kiếm. Chữ `w` đầu từ được giữ nguyên để tìm tên như Word. Gõ `uw` để nhập **ư** trong Spotlight.
 
 ### Build và cài trên Mac
 
-1. Chạy `bash install.sh` trên Mac có Xcode Command Line Tools. Script build và cài `Tkey IMK.app` vào `~/Library/Input Methods`. Nếu đã có gói phát hành, có thể giải nén và tự chép app vào cùng thư mục.
+1. Nên chuyển nguồn nhập sang ABC trước khi cài. Chạy `bash install.sh` trên Mac có Xcode Command Line Tools. Script build, xác minh chữ ký ở thư mục tạm rồi thay nguyên bundle `Tkey IMK.app` trong `~/Library/Input Methods`; không chép đè vào bundle đang chạy. Nếu IMK vẫn giữ tiến trình cũ, chuyển sang ABC rồi chọn lại Tkey IMK hoặc đăng xuất/đăng nhập. Nếu đã có gói phát hành, có thể giải nén và tự chép app vào cùng thư mục.
 2. Trong **Cài đặt hệ thống → Bàn phím → Nguồn đầu vào → Sửa → +**, tìm **Tkey IMK** trong nhóm **Tiếng Việt**. Thêm và chọn nguồn nhập này trên thanh menu nếu macOS hiển thị.
 3. `bash install.sh --check` kiểm tra chữ ký và đăng ký của bản đã cài. Kết quả tìm thấy nguồn qua API chỉ xác nhận macOS liệt kê bundle. Khả năng bật và chọn nguồn cần kiểm tra trong Cài đặt hệ thống.
 
@@ -60,7 +57,7 @@ Giữ nguyên gợi ý của Spotlight và trình duyệt. Trong mỗi phép th�
 | Spotlight, Safari và Chrome | Bấm Control + Shift + Space, gõ `t e r`. Xóa ô, chuyển lại tiếng Việt và gõ lại. | Tiếng Anh ra `ter`. Tiếng Việt ra `tẻ`. |
 | TextEdit (bản InputMethodKit) | Gõ `tieengs Vieetj`, dùng Backspace khi đang gõ và chuyển sang ô nhập khác. | Thấy `tiếng Việt`. Backspace sửa từ đang soạn. Phím tiếp theo trong ô mới không sửa chữ của ô cũ. |
 
-Chạy `bash test.sh` để kiểm tra lõi soạn chữ trên Linux hoặc macOS. Trên macOS, lệnh này kiểm tra thêm bộ điều khiển InputMethodKit. Trên macOS 27.0.1, lần cài đầu có thể cần đăng xuất rồi đăng nhập lại để **Tkey IMK** xuất hiện trong nhóm **Tiếng Việt**. Bản 0.4.3 đã được thử trực tiếp với TextEdit, ô Prompt của Claude, ô soạn My Documents của Zalo và Spotlight. Trong Spotlight, `wo` hiện gợi ý **Microsoft Word** trong cùng ô, `ter` ra `tẻ`, còn `terr` đưa chữ về `ter` và giữ gợi ý **Terminal**.
+Chạy `bash test.sh` để kiểm tra lõi soạn chữ trên Linux hoặc macOS. Trên macOS, lệnh kiểm tra thêm InputMethodKit, phím tắt của bản chạy nền và trình cập nhật. Cần thử thực tế trên Mac: gõ nhanh khi ô nhập đang hiện gợi ý, chuyển giữa ô thường và ô bảo mật, bấm kiểm tra cập nhật khi mất mạng, và nâng cấp khi đã có bản cũ. Gói cập nhật không được chứa symlink; nếu sau này thêm framework có symlink, cần phương án tương thích trước khi phát hành. Trên macOS 27.0.1, lần cài đầu có thể cần đăng xuất rồi đăng nhập lại để **Tkey IMK** xuất hiện trong nhóm **Tiếng Việt**. Bản 0.4.3 đã được thử trực tiếp với TextEdit, ô Prompt của Claude, ô soạn My Documents của Zalo và Spotlight. Trong Spotlight, `wo` hiện gợi ý **Microsoft Word** trong cùng ô, `ter` ra `tẻ`, còn `terr` đưa chữ về `ter` và giữ gợi ý **Terminal**.
 
 ## Mã nguồn UniKey
 

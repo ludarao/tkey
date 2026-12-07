@@ -1,8 +1,13 @@
 #include <cassert>
 
-#import "../Sources/UpdateController.mm"
+#import "UpdateInternals.h"
+#include "UpdateTrust.h"
+#import <Security/Security.h>
+#include <cstdio>
 
-static NSDictionary *release(NSString *version, BOOL draft, NSString *digest, BOOL signedRelease = YES) {
+using namespace TkeyUpdate;
+
+static NSDictionary *release(NSString *version, BOOL draft, NSString *digest, BOOL signedRelease = YES, BOOL prerelease = NO) {
     NSString *name = [NSString stringWithFormat:@"Tkey-IMK-%@-macOS.zip", version];
     NSMutableArray *assets = [NSMutableArray arrayWithObject:
         @{@"name": name, @"state": @"uploaded", @"digest": digest}];
@@ -12,6 +17,7 @@ static NSDictionary *release(NSString *version, BOOL draft, NSString *digest, BO
     return @{
         @"tag_name": [@"v" stringByAppendingString:version],
         @"draft": @(draft),
+        @"prerelease": @(prerelease),
         @"assets": assets
     };
 }
@@ -22,12 +28,14 @@ int main() {
         NSArray *pages = @[
             @[release(@"0.4.11", YES, digest), release(@"0.4.12", NO, @"sha256:invalid"),
               release(@"0.4.9", NO, digest), release(@"0.4.3", NO, digest),
-              release(@"0.4.13", NO, digest, NO)],
+              release(@"0.4.13", NO, digest, NO), release(@"0.4.14", NO, digest, YES, YES)],
             @[release(@"0.4.10", NO, digest)]
         ];
         assert([newestUpdate(pages, @"0.4.4")[@"version"] isEqual:@"0.4.10"]);
         assert(newestUpdate(pages, @"0.4.10") == nil);
         assert(newestUpdate(NSNull.null, @"0.4.4") == nil);
+
+        assert(!matches(@"13.0\n", @"\\A[0-9]+([.][0-9]+){0,2}\\z"));
 
         NSData *sample = [@"abc" dataUsingEncoding:NSUTF8StringEncoding];
         assert([archiveDigest(sample) isEqual:@"sha256:ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"]);

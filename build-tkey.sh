@@ -11,7 +11,7 @@ source scripts/engine-sources.sh
 app='build/Tkey.app'
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
 cp BackgroundInfo.plist "$app/Contents/Info.plist"
-cp Vendor/UniKey/COPYING.* "$app/Contents/Resources/"
+cp Vendor/UniKey/COPYING.* Resources/TkeyIcon.icns "$app/Contents/Resources/"
 /usr/bin/plutil -lint "$app/Contents/Info.plist"
 /usr/bin/xcrun --sdk macosx clang++ "${unikey_flags[@]}" -Wno-invalid-source-encoding \
   -Wno-deprecated-declarations -fobjc-arc -O2 \

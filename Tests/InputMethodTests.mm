@@ -88,12 +88,30 @@ int main() {
         auto *fallback = [[TestController alloc] init];
         editor.exposeText = false;
         type(fallback, editor, @"ter");
-        assert([editor.text isEqualToString:@"ter"]);
-        [fallback commitComposition:editor];
+        assert(editor.text.length == 0);
+        assert([fallback.markedText isEqualToString:@"tẻ"]);
+        type(fallback, editor, @" ");
+        assert([editor.text isEqualToString:@"tẻ "]);
+        editor.exposeText = true;
+        fallback.markedText = nil;
         type(fallback, editor, @"Vieetj");
-        assert([fallback.markedText isEqualToString:@"Việt"]);
-        [fallback commitComposition:editor];
-        assert([editor.text isEqualToString:@"terViệt"]);
+        assert(fallback.markedText == nil);
+        assert([editor.text isEqualToString:@"tẻ Việt"]);
+
+        editor.text = @"";
+        editor.selectedRange = NSMakeRange(0, 0);
+        auto *midWord = [[TestController alloc] init];
+        type(midWord, editor, @"te");
+        editor.exposeText = false;
+        type(midWord, editor, @"r");
+        assert([editor.text isEqualToString:@"ter"]);
+        assert(midWord.markedText == nil);
+        type(midWord, editor, @" ");
+        type(midWord, editor, @"ter");
+        assert([midWord.markedText isEqualToString:@"tẻ"]);
+        assert([editor.text isEqualToString:@"ter "]);
+        [midWord commitComposition:editor];
+        assert([editor.text isEqualToString:@"ter tẻ"]);
 
         editor.text = @"";
         editor.selectedRange = NSMakeRange(NSNotFound, 0);
@@ -120,6 +138,14 @@ int main() {
         assert([modeIndicator.button.title isEqualToString:@"EN"]);
         assert(![spotlight handleEvent:event(@"r") client:editor]);
         assert([spotlight handleEvent:toggle client:editor]);
+        assert([modeIndicator.button.title isEqualToString:@"VI"]);
+
+        TkeyModeMenu *menu = [[TkeyModeMenu alloc] init];
+        NSMenuItem *choice = [[NSMenuItem alloc] init];
+        [menu chooseMode:choice];
+        assert([modeIndicator.button.title isEqualToString:@"EN"]);
+        choice.tag = 1;
+        [menu chooseMode:choice];
         assert([modeIndicator.button.title isEqualToString:@"VI"]);
 
         editor.bundleIdentifier = @"com.example.editor";
