@@ -17,7 +17,8 @@ cp Resources/TkeyIcon.icns Resources/TkeyInputIcon.pdf "$app/Contents/Resources/
 /usr/bin/xcrun --sdk macosx clang++ "${unikey_flags[@]}" -Wno-invalid-source-encoding \
   -Wno-deprecated-declarations -fobjc-arc -O2 -arch arm64 -arch x86_64 -mmacosx-version-min=13.0 \
   "${unikey_sources[@]}" Sources/InputMethod.mm Sources/UpdateController.mm \
-  -framework Cocoa -framework Carbon -framework InputMethodKit -o "$app/Contents/MacOS/TkeyIMK"
+  -framework Cocoa -framework Carbon -framework InputMethodKit -framework Security \
+  -larchive -o "$app/Contents/MacOS/TkeyIMK"
 if [[ -n "${GTV_DEVELOPER_ID:-}" ]]; then
   /usr/bin/codesign --force --options runtime --timestamp --sign "$GTV_DEVELOPER_ID" "$app"
 else

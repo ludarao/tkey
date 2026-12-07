@@ -121,8 +121,33 @@ int main() {
         assert(![spotlight handleEvent:event(@"r") client:editor]);
         assert([spotlight handleEvent:toggle client:editor]);
         assert([modeIndicator.button.title isEqualToString:@"VI"]);
+
+        editor.bundleIdentifier = @"com.example.editor";
+        editor.text = @"";
+        editor.selectedRange = NSMakeRange(NSNotFound, 0);
+        auto *secure = [[TestController alloc] init];
+        type(secure, editor, @"tieengs");
+        assert([secure.markedText isEqualToString:@"tiếng"]);
+        auto *pendingCommit = [[TestController alloc] init];
+        type(pendingCommit, editor, @"Vieetj");
+        assert([pendingCommit.markedText isEqualToString:@"Việt"]);
+        assert(EnableSecureEventInput() == noErr);
+        @try {
+            assert(IsSecureEventInputEnabled());
+            [pendingCommit commitComposition:editor];
+            assert(editor.text.length == 0);
+            assert(![secure handleEvent:event(@"r") client:editor]);
+            assert(![secure handleEvent:toggle client:editor]);
+            assert(vietnamese);
+            assert([[secure composedString:nil] length] == 0);
+        } @finally {
+            DisableSecureEventInput();
+        }
+        [secure commitComposition:editor];
+        [pendingCommit commitComposition:editor];
+        assert(editor.text.length == 0);
         [NSStatusBar.systemStatusBar removeStatusItem:modeIndicator];
         modeIndicator = nil;
-        puts("Tkey controller tests passed: committed text, caret, selection, fallback, Spotlight, VI/EN indicator");
+        puts("Tkey controller tests passed: committed text, caret, selection, fallback, Spotlight, VI/EN indicator, Secure Event Input");
     }
 }

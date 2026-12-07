@@ -72,11 +72,30 @@ NSString *displayText(const Composition &composition) {
     NSRange _previousCommittedEditRange;
 }
 
+- (void)discardComposition {
+    _composition.reset();
+    _committedWordEnd = 0;
+    _usesMarkedText = NO;
+    _previousCommittedEditText = nil;
+    _previousCommittedEditRange = NSMakeRange(NSNotFound, 0);
+}
+
+- (BOOL)bypassSecureInput {
+    if (!IsSecureEventInputEnabled()) {
+        return NO;
+    }
+    [self discardComposition];
+    return YES;
+}
+
 - (id)composedString:(id)sender {
-    return displayText(_composition);
+    return [self bypassSecureInput] ? @"" : displayText(_composition);
 }
 
 - (void)commitComposition:(id)sender {
+    if ([self bypassSecureInput]) {
+        return;
+    }
     _previousCommittedEditText = nil;
     if (_composition.text().empty()) {
         return;
@@ -196,7 +215,7 @@ NSString *displayText(const Composition &composition) {
 }
 
 - (BOOL)handleEvent:(NSEvent *)event client:(id)sender {
-    if (event.type != NSEventTypeKeyDown) {
+    if ([self bypassSecureInput] || event.type != NSEventTypeKeyDown) {
         return NO;
     }
 

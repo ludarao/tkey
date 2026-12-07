@@ -1,8 +1,16 @@
 #import "UpdateController.h"
 
 #import <CommonCrypto/CommonDigest.h>
+#import <Security/Security.h>
 
+#include "SystemArchive.h"
+#include "UpdateTrust.h"
+
+#include <fcntl.h>
+#include <memory>
 #include <stdio.h>
+#include <sys/stat.h>
+#include <unistd.h>
 
 namespace {
 NSString *const repository = @"ludarao/tkey";
@@ -10,13 +18,35 @@ NSString *const releases = @"https://github.com/ludarao/tkey/releases";
 NSString *const lastCheckKey = @"LastGitHubUpdateCheck";
 NSString *const installedAppName = @"Tkey IMK.app";
 const NSTimeInterval checkInterval = 6 * 60 * 60;
+constexpr NSUInteger maxArchiveBytes = 16 * 1024 * 1024;
+constexpr NSUInteger maxExpandedBytes = 64 * 1024 * 1024;
+constexpr NSUInteger maxSignatureBytes = 128;
+constexpr NSUInteger maxReleasePageBytes = 4 * 1024 * 1024;
+constexpr NSUInteger maxArchiveEntries = 1024;
 
 BOOL matches(NSString *value, NSString *pattern) {
     return [value isKindOfClass:NSString.class] &&
         [value rangeOfString:pattern options:NSRegularExpressionSearch].location != NSNotFound;
 }
 
-NSData *runTool(NSURL *executable, NSArray<NSString *> *arguments) {
+NSData *readBounded(NSFileHandle *input, NSUInteger limit) {
+    NSMutableData *data = [NSMutableData data];
+    while (true) {
+        @autoreleasepool {
+            const NSUInteger remaining = limit - data.length;
+            NSData *chunk = [input readDataUpToLength:MIN(remaining + 1, 32768) error:nil];
+            if (!chunk || chunk.length > remaining) {
+                return nil;
+            }
+            if (chunk.length == 0) {
+                return data;
+            }
+            [data appendData:chunk];
+        }
+    }
+}
+
+NSData *runTool(NSURL *executable, NSArray<NSString *> *arguments, NSUInteger limit) {
     NSTask *task = [[NSTask alloc] init];
     task.executableURL = executable;
     task.arguments = arguments;
@@ -27,29 +57,32 @@ NSData *runTool(NSURL *executable, NSArray<NSString *> *arguments) {
     if (![task launchAndReturnError:nil]) {
         return nil;
     }
-    NSData *data = [output.fileHandleForReading readDataToEndOfFileAndReturnError:nil];
+    NSFileHandle *reader = output.fileHandleForReading;
+    NSData *data = readBounded(reader, limit);
+    [reader closeFile];
+    if (!data && task.isRunning) {
+        [task terminate];
+    }
     [task waitUntilExit];
     return task.terminationStatus == 0 ? data : nil;
 }
 
-NSData *fetchPublicReleaseData(NSString *url, NSURL *output) {
-    NSMutableArray *arguments = [@[@"-q", @"--fail", @"--silent", @"--location",
+NSData *fetchPublicReleaseData(NSString *url, NSUInteger limit) {
+    NSArray *arguments = @[@"-q", @"--fail", @"--silent", @"--location",
         @"--proto", @"=https", @"--proto-redir", @"=https", @"--max-time", @"30",
-        @"--user-agent", @"Tkey IMK updater", @"--url", url] mutableCopy];
-    if (output) {
-        [arguments addObjectsFromArray:@[@"--output", output.path]];
-    }
-    return runTool([NSURL fileURLWithPath:@"/usr/bin/curl"], arguments);
+        @"--max-filesize", @(limit).stringValue,
+        @"--user-agent", @"Tkey IMK updater", @"--url", url];
+    return runTool([NSURL fileURLWithPath:@"/usr/bin/curl"], arguments, limit);
 }
 
 NSArray *publicReleasePages() {
     const NSUInteger pageSize = 100;
     NSMutableArray *pages = [NSMutableArray array];
-    for (NSUInteger page = 1; ; ++page) {
+    for (NSUInteger page = 1; page <= 10; ++page) {
         NSString *url = [NSString stringWithFormat:
             @"https://api.github.com/repos/%@/releases?per_page=%lu&page=%lu", repository,
             (unsigned long)pageSize, (unsigned long)page];
-        NSData *data = fetchPublicReleaseData(url, nil);
+        NSData *data = fetchPublicReleaseData(url, maxReleasePageBytes);
         id entries = data ? [NSJSONSerialization JSONObjectWithData:data options:0 error:nil] : nil;
         if (![entries isKindOfClass:NSArray.class]) {
             return nil;
@@ -59,6 +92,7 @@ NSArray *publicReleasePages() {
             return pages;
         }
     }
+    return nil;
 }
 
 NSDictionary *newestUpdate(id pages, NSString *current) {
@@ -76,7 +110,7 @@ NSDictionary *newestUpdate(id pages, NSString *current) {
                 continue;
             }
             NSString *tag = entry[@"tag_name"];
-            if (!matches(tag, @"^v[0-9]+[.][0-9]+[.][0-9]+$")) {
+            if (!matches(tag, @"\\Av[0-9]{1,9}[.][0-9]{1,9}[.][0-9]{1,9}\\z")) {
                 continue;
             }
             NSString *version = [tag substringFromIndex:1];
@@ -88,43 +122,142 @@ NSDictionary *newestUpdate(id pages, NSString *current) {
             if (![assets isKindOfClass:NSArray.class]) {
                 continue;
             }
+            NSString *signatureName = [name stringByAppendingString:@".sig"];
+            NSString *digest = nil;
+            BOOL hasSignature = NO;
             for (id asset in assets) {
                 if (![asset isKindOfClass:NSDictionary.class] ||
-                    ![name isEqual:asset[@"name"]] || ![@"uploaded" isEqual:asset[@"state"]] ||
-                    !matches(asset[@"digest"], @"^sha256:[0-9a-f]{64}$")) {
+                    ![@"uploaded" isEqual:asset[@"state"]]) {
                     continue;
                 }
+                if ([name isEqual:asset[@"name"]] &&
+                    matches(asset[@"digest"], @"\\Asha256:[0-9a-f]{64}\\z")) {
+                    digest = asset[@"digest"];
+                }
+                if ([signatureName isEqual:asset[@"name"]]) {
+                    hasSignature = YES;
+                }
+            }
+            if (digest && hasSignature) {
                 newest = @{@"version": version, @"tag": tag, @"name": name,
-                           @"digest": asset[@"digest"]};
+                           @"digest": digest};
                 newestVersion = version;
-                break;
             }
         }
     }
     return newest;
 }
 
-NSString *archiveDigest(NSURL *archive) {
-    NSInputStream *stream = [NSInputStream inputStreamWithURL:archive];
-    [stream open];
-    CC_SHA256_CTX context;
-    CC_SHA256_Init(&context);
-    unsigned char buffer[32768];
-    NSInteger count;
-    while ((count = [stream read:buffer maxLength:sizeof(buffer)]) > 0) {
-        CC_SHA256_Update(&context, buffer, static_cast<CC_LONG>(count));
-    }
-    [stream close];
-    if (count < 0) {
-        return nil;
-    }
+NSString *archiveDigest(NSData *archive) {
     unsigned char digest[CC_SHA256_DIGEST_LENGTH];
-    CC_SHA256_Final(digest, &context);
+    CC_SHA256(archive.bytes, static_cast<CC_LONG>(archive.length), digest);
     NSMutableString *hex = [NSMutableString stringWithString:@"sha256:"];
     for (unsigned char byte : digest) {
         [hex appendFormat:@"%02x", static_cast<unsigned>(byte)];
     }
     return hex;
+}
+
+NSData *releaseManifest(NSDictionary *update) {
+    NSString *manifest = [NSString stringWithFormat:@"Tkey IMK update v1\n%@\n%@\n%@\n",
+                          update[@"tag"], update[@"name"], update[@"digest"]];
+    return [manifest dataUsingEncoding:NSUTF8StringEncoding];
+}
+
+BOOL validReleaseSignature(NSDictionary *update, NSData *signature, NSData *publicKey) {
+    if (signature.length == 0 || signature.length > maxSignatureBytes) {
+        return NO;
+    }
+    NSDictionary *attributes = @{
+        (__bridge NSString *)kSecAttrKeyType: (__bridge NSString *)kSecAttrKeyTypeECSECPrimeRandom,
+        (__bridge NSString *)kSecAttrKeyClass: (__bridge NSString *)kSecAttrKeyClassPublic
+    };
+    SecKeyRef key = SecKeyCreateWithData((__bridge CFDataRef)publicKey,
+                                        (__bridge CFDictionaryRef)attributes, nullptr);
+    if (!key) {
+        return NO;
+    }
+    BOOL valid = SecKeyVerifySignature(key, kSecKeyAlgorithmECDSASignatureMessageX962SHA256,
+                                       (__bridge CFDataRef)releaseManifest(update),
+                                       (__bridge CFDataRef)signature, nullptr);
+    CFRelease(key);
+    return valid;
+}
+
+BOOL extractEntry(struct archive *reader, FILE *output, NSUInteger &remaining) {
+    unsigned char buffer[32768];
+    ssize_t count;
+    while ((count = archive_read_data(reader, buffer, MIN(sizeof(buffer), remaining + 1))) > 0) {
+        const auto length = static_cast<NSUInteger>(count);
+        if (length > remaining || !output || fwrite(buffer, 1, length, output) != length) {
+            return NO;
+        }
+        remaining -= length;
+    }
+    return count == 0;
+}
+
+BOOL extractUpdate(NSData *zip, NSURL *stage, NSUInteger remaining) {
+    std::unique_ptr<struct archive, decltype(&archive_read_free)> reader(archive_read_new(), archive_read_free);
+    if (!reader || archive_read_support_format_zip_seekable(reader.get()) != ARCHIVE_OK ||
+        archive_read_set_options(reader.get(), "zip:!mac-ext") != ARCHIVE_OK ||
+        archive_read_open_memory(reader.get(), zip.bytes, zip.length) != ARCHIVE_OK) {
+        return NO;
+    }
+
+    NSFileManager *files = NSFileManager.defaultManager;
+    struct archive_entry *entry = nullptr;
+    NSUInteger count = 0;
+    int result;
+    while ((result = archive_read_next_header(reader.get(), &entry)) == ARCHIVE_OK) {
+        const mode_t kind = archive_entry_filetype(entry);
+        const int64_t size = archive_entry_size(entry);
+        const char *rawPath = archive_entry_pathname_utf8(entry);
+        if (++count > maxArchiveEntries || !rawPath || archive_entry_is_encrypted(entry) ||
+            archive_entry_hardlink(entry) || (kind != S_IFDIR && kind != S_IFREG) ||
+            size < 0 || static_cast<uint64_t>(size) > remaining) {
+            return NO;
+        }
+        NSString *path = [NSString stringWithUTF8String:rawPath];
+        if (kind == S_IFDIR && [path hasSuffix:@"/"]) {
+            path = [path substringToIndex:path.length - 1];
+        }
+        NSArray<NSString *> *parts = [path componentsSeparatedByString:@"/"];
+        if (!path.length || path.length > 1024 || parts.count > 16 ||
+            ![parts.firstObject isEqualToString:installedAppName] ||
+            [parts containsObject:@""] || [parts containsObject:@"."] || [parts containsObject:@".."] ||
+            (parts.count == 1 && kind != S_IFDIR)) {
+            return NO;
+        }
+
+        NSURL *target = [stage URLByAppendingPathComponent:path isDirectory:kind == S_IFDIR];
+        NSURL *directory = kind == S_IFDIR ? target : target.URLByDeletingLastPathComponent;
+        if (![files createDirectoryAtURL:directory withIntermediateDirectories:YES attributes:nil error:nil]) {
+            return NO;
+        }
+        if (kind == S_IFDIR) {
+            if (!extractEntry(reader.get(), nullptr, remaining)) {
+                return NO;
+            }
+            continue;
+        }
+
+        const mode_t mode = archive_entry_perm(entry) & 0111 ? 0755 : 0644;
+        int fd = open(target.fileSystemRepresentation, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW, mode);
+        if (fd < 0) {
+            return NO;
+        }
+        FILE *output = fdopen(fd, "wb");
+        if (!output) {
+            close(fd);
+            return NO;
+        }
+        BOOL extracted = extractEntry(reader.get(), output, remaining);
+        if (fclose(output) != 0 || !extracted) {
+            return NO;
+        }
+    }
+    return count > 0 && result == ARCHIVE_EOF;
 }
 
 BOOL isUpdateCandidate(NSURL *candidate, NSString *version, NSString *bundleID) {
@@ -142,10 +275,25 @@ BOOL isUpdateCandidate(NSURL *candidate, NSString *version, NSString *bundleID) 
         return NO;
     }
     return runTool([NSURL fileURLWithPath:@"/usr/bin/codesign"],
-                   @[@"--verify", @"--deep", @"--strict", @"--all-architectures", candidate.path]) != nil;
+                   @[@"--verify", @"--deep", @"--strict", @"--all-architectures", candidate.path], 4096) != nil;
 }
 
 NSString *installUpdate(NSDictionary *update, NSURL *destination, NSString *bundleID) {
+    NSString *url = [NSString stringWithFormat:@"%@/download/%@/%@", releases,
+                      update[@"tag"], update[@"name"]];
+    NSData *signature = fetchPublicReleaseData([url stringByAppendingString:@".sig"], maxSignatureBytes);
+    NSData *publicKey = [[NSData alloc] initWithBase64EncodedString:@TKEY_RELEASE_PUBLIC_KEY options:0];
+    if (!validReleaseSignature(update, signature, publicKey)) {
+        return @"Không xác thực được chữ ký phát hành của Tkey.";
+    }
+    NSData *archive = fetchPublicReleaseData(url, maxArchiveBytes);
+    if (!archive) {
+        return @"Không tải được gói cập nhật từ GitHub hoặc gói vượt quá 16 MB.";
+    }
+    if (![archiveDigest(archive) isEqualToString:update[@"digest"]]) {
+        return @"Mã SHA-256 của gói tải về không khớp với bản đã ký.";
+    }
+
     NSFileManager *files = NSFileManager.defaultManager;
     NSURL *stage = [files URLForDirectory:NSItemReplacementDirectory inDomain:NSUserDomainMask
                        appropriateForURL:destination create:YES error:nil];
@@ -153,17 +301,8 @@ NSString *installUpdate(NSDictionary *update, NSURL *destination, NSString *bund
         return @"Không tạo được thư mục cập nhật.";
     }
     @try {
-        NSURL *archive = [stage URLByAppendingPathComponent:update[@"name"]];
-        NSString *url = [NSString stringWithFormat:@"%@/download/%@/%@", releases,
-                          update[@"tag"], update[@"name"]];
-        if (!fetchPublicReleaseData(url, archive)) {
-            return @"Không tải được gói cập nhật từ GitHub.";
-        }
-        if (![archiveDigest(archive) isEqualToString:update[@"digest"]]) {
-            return @"Mã SHA-256 của gói tải về không khớp.";
-        }
-        if (!runTool([NSURL fileURLWithPath:@"/usr/bin/ditto"], @[@"-x", @"-k", archive.path, stage.path])) {
-            return @"Không giải nén được gói cập nhật.";
+        if (!extractUpdate(archive, stage, maxExpandedBytes)) {
+            return @"Gói cập nhật không hợp lệ hoặc vượt giới hạn giải nén 64 MB.";
         }
         NSURL *candidate = [stage URLByAppendingPathComponent:installedAppName];
         if (!isUpdateCandidate(candidate, update[@"version"], bundleID)) {

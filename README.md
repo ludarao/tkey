@@ -11,7 +11,7 @@ Tkey là bộ gõ Telex chạy nền cho macOS 13 trở lên, dùng lõi UniKey.
 
 Tkey thử xác minh ô nhập và vùng chữ qua API Trợ năng trước khi thay chữ. Nếu không xác minh được, Tkey chuyển tiếp phím gốc. Khi macOS dừng nhận phím do quá thời gian, dùng mục **Bật lại nhận phím** trên thanh menu.
 
-## Bản thử Tkey IMK 0.4.7
+## Bản thử Tkey IMK 0.4.8
 
 Tkey IMK là nguồn nhập macOS dùng lõi UniKey Telex và bắt đầu ở tiếng Việt. Bấm **Option + Z** khi nguồn nhập **Tkey IMK** đang được chọn để chuyển Việt / Anh. Thoát bản Tkey chạy nền trước khi thử vì cả hai bản dùng cùng phím tắt.
 
@@ -21,11 +21,13 @@ Thanh menu hiện **VI** khi bật Telex và **EN** khi gõ tiếng Anh. Chỉ b
 
 Trong menu **VI / EN**, chọn **Kiểm tra cập nhật…**. Tkey kiểm tra trực tiếp bản phát hành công khai tại `ludarao/tkey`. Từ 0.4.6, tính năng này hoạt động ngay khi có mạng, không cần GitHub CLI hay tài khoản GitHub. Khi Tkey đang chạy, cứ mỗi sáu giờ menu sẽ tự kiểm tra lại.
 
-Nếu có bản mới, chọn **Tải và cài**. Tkey đối chiếu SHA-256 với GitHub, kiểm tra bundle rồi thay app trong `~/Library/Input Methods` và mở lại bộ gõ. Có thể tải thủ công qua nút **Mở GitHub Releases**. Nếu bản đang cài vẫn yêu cầu GitHub CLI, tải và cài 0.4.6 một lần từ GitHub Releases.
+Nếu có bản mới, chọn **Tải và cài**. Từ 0.4.8, Tkey xác thực chữ ký phát hành bằng khóa công khai nhúng trong app và đối chiếu SHA-256 trước khi giải nén. Trình cập nhật nhận tối đa 16 MiB tải về và 64 MiB dữ liệu giải nén. Sau khi kiểm tra bundle, Tkey thay app trong `~/Library/Input Methods` và mở lại bộ gõ. Cài 0.4.8 thủ công một lần từ [GitHub Releases](https://github.com/ludarao/tkey/releases/tag/v0.4.8) để có trình cập nhật mới.
 
-Khi phát hành bản tiếp theo, tăng phiên bản trong `Info.plist` và đính kèm gói `Tkey-IMK-<phiên-bản>-macOS.zip` vào GitHub Release có tag `v<phiên-bản>`. Tkey nhận cả bản thử đã phát hành.
+Khi phát hành bản tiếp theo, tăng phiên bản trong `Info.plist` rồi chạy `bash scripts/package-release.sh`. Script tạo gói `Tkey-IMK-<phiên-bản>-macOS.zip` và chữ ký `.zip.sig` trong thư mục `build`. Đính kèm cả hai vào GitHub Release có tag `v<phiên-bản>` trước khi công bố. Giữ khóa riêng ở ngoài repo và GitHub. Script đọc khóa ở `~/Library/Application Support/Tkey Release Signing/release-p256.pem` hoặc đường dẫn do `TKEY_RELEASE_KEY` chỉ định.
 
 Tkey ưu tiên nhập chữ trực tiếp. Khi ô nhập không cung cấp con trỏ hay vùng chữ có thể kiểm tra, Tkey chuyển sang chế độ chữ đang soạn để giữ hỗ trợ Telex.
+
+Khi macOS bật Secure Event Input, Tkey xóa trạng thái đang soạn và chuyển tiếp phím nguyên gốc.
 
 Trong Spotlight, Tkey áp dụng Telex trực tiếp vào truy vấn để giữ gợi ý tên ứng dụng ngay trong ô tìm kiếm. Chữ `w` đầu từ được giữ nguyên để tìm tên như Word. Gõ `uw` để nhập **ư** trong Spotlight.
 

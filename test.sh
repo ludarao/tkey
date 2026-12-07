@@ -11,9 +11,10 @@ trap 'rm -f "$tmp_dir/composition-tests" "$tmp_dir/input-method-tests" "$tmp_dir
 if [[ "$(uname -s)" == Darwin ]]; then
   "${CXX:-c++}" "${unikey_flags[@]}" -Wno-invalid-source-encoding -Wno-deprecated-declarations \
     -fobjc-arc "${unikey_sources[@]}" -framework Cocoa -framework Carbon -framework InputMethodKit \
+    -framework Security -larchive \
     Tests/InputMethodTests.mm Sources/UpdateController.mm -o "$tmp_dir/input-method-tests"
   "$tmp_dir/input-method-tests"
   "${CXX:-c++}" -std=c++11 -Wno-deprecated-declarations -fobjc-arc \
-    -framework Cocoa Tests/UpdateTests.mm -o "$tmp_dir/update-tests"
+    -framework Cocoa -framework Security -larchive Tests/UpdateTests.mm -o "$tmp_dir/update-tests"
   "$tmp_dir/update-tests"
 fi
