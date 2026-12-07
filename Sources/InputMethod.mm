@@ -3,6 +3,7 @@
 #import <InputMethodKit/InputMethodKit.h>
 
 #include "Composition.hpp"
+#import "UpdateController.h"
 
 namespace {
 bool vietnamese = true;
@@ -235,6 +236,8 @@ int main() {
             return 1;
         }
         modeIndicator = [NSStatusBar.systemStatusBar statusItemWithLength:NSVariableStatusItemLength];
+        UpdateController *updates __attribute__((objc_precise_lifetime)) =
+            [[UpdateController alloc] initWithStatusItem:modeIndicator];
         NSDistributedNotificationCenter *notifications = NSDistributedNotificationCenter.defaultCenter;
         id observer = [notifications addObserverForName:(__bridge NSString *)kTISNotifySelectedKeyboardInputSourceChanged
                                                  object:nil
@@ -245,6 +248,7 @@ int main() {
         [notifications removeObserver:observer];
         [NSStatusBar.systemStatusBar removeStatusItem:modeIndicator];
         modeIndicator = nil;
+        (void)updates;
     }
     return 0;
 }
