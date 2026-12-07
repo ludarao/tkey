@@ -14,6 +14,8 @@
     <string>Tkey</string>
     <key>CFBundleDisplayName</key>
     <string>Tkey</string>
+    <key>CFBundleIconFile</key>
+    <string>TkeyIcon.icns</string>
     <key>CFBundlePackageType</key>
     <string>APPL</string>
     <key>CFBundleShortVersionString</key>

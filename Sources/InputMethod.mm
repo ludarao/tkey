@@ -5,10 +5,15 @@
 #include "Composition.hpp"
 #import "UpdateController.h"
 
+@class VietnameseInputController;
+
 namespace {
 bool vietnamese = true;
 NSStatusItem *modeIndicator = nil;
 int inputSourceObserver;
+NSMenuItem *vietnameseItem = nil;
+NSMenuItem *englishItem = nil;
+__weak VietnameseInputController *activeController = nil;
 
 void refreshModeIndicator() {
     if (!modeIndicator) {
@@ -29,6 +34,8 @@ void refreshModeIndicator() {
     NSStatusBarButton *button = modeIndicator.button;
     button.title = vietnamese ? @"VI" : @"EN";
     button.toolTip = vietnamese ? @"Tkey · Tiếng Việt (⌥Z)" : @"Tkey · Tiếng Anh (⌥Z)";
+    vietnameseItem.state = vietnamese ? NSControlStateValueOn : NSControlStateValueOff;
+    englishItem.state = vietnamese ? NSControlStateValueOff : NSControlStateValueOn;
     button.accessibilityLabel = button.toolTip;
     modeIndicator.visible = active;
 }
@@ -62,45 +69,49 @@ NSString *displayText(const Composition &composition) {
 }
 
 @interface VietnameseInputController : IMKInputController
+- (void)setVietnameseMode:(BOOL)enabled client:(id)sender;
+@end
+
+@interface TkeyModeMenu : NSObject
+- (void)chooseMode:(NSMenuItem *)item;
+@end
+
+@implementation TkeyModeMenu
+- (void)chooseMode:(NSMenuItem *)item {
+    VietnameseInputController *controller = activeController;
+    if (controller) {
+        [controller setVietnameseMode:item.tag == 1 client:nil];
+    } else {
+        vietnamese = item.tag == 1;
+        refreshModeIndicator();
+    }
+}
 @end
 
 @implementation VietnameseInputController {
     Composition _composition;
     NSUInteger _committedWordEnd;
     BOOL _usesMarkedText;
+    BOOL _passThroughWord;
     NSString *_previousCommittedEditText;
     NSRange _previousCommittedEditRange;
-}
-
-- (void)discardComposition {
-    _composition.reset();
-    _committedWordEnd = 0;
-    _usesMarkedText = NO;
-    _previousCommittedEditText = nil;
-    _previousCommittedEditRange = NSMakeRange(NSNotFound, 0);
-}
-
-- (BOOL)bypassSecureInput {
-    if (!IsSecureEventInputEnabled()) {
-        return NO;
-    }
-    [self discardComposition];
-    return YES;
+    __weak id _activeClient;
 }
 
 - (id)composedString:(id)sender {
-    return [self bypassSecureInput] ? @"" : displayText(_composition);
+    return displayText(_composition);
 }
 
 - (void)commitComposition:(id)sender {
-    if ([self bypassSecureInput]) {
-        return;
-    }
+    const BOOL wasMarked = _usesMarkedText;
+    _usesMarkedText = NO;
+    _passThroughWord = NO;
     _previousCommittedEditText = nil;
+    _committedWordEnd = 0;
     if (_composition.text().empty()) {
         return;
     }
-    if (_usesMarkedText) {
+    if (wasMarked) {
         id<IMKTextInput> client = sender;
         NSString *text = displayText(_composition);
         _composition.reset();
@@ -124,6 +135,7 @@ NSString *displayText(const Composition &composition) {
         }
         _composition.backspace();
         if (_composition.text().empty()) {
+            _usesMarkedText = NO;
             [client insertText:@"" replacementRange:NSMakeRange(NSNotFound, 0)];
             return YES;
         }
@@ -141,10 +153,11 @@ NSString *displayText(const Composition &composition) {
     if (!validSelection(selection)) {
         _previousCommittedEditText = nil;
         _composition.reset();
-        _usesMarkedText = YES;
-        if (before.length) {
+        if (before.length || isSpotlightClient(client)) {
+            _passThroughWord = YES;
             return NO;
         }
+        _usesMarkedText = YES;
         return [self handleMarkedLetter:letter backspace:backspace event:event client:client];
     }
     const BOOL spotlight = isSpotlightClient(client);
@@ -153,6 +166,14 @@ NSString *displayText(const Composition &composition) {
         _previousCommittedEditText = nil;
         _composition.reset();
         before = @"";
+    }
+    // Probe capability before passing through the first letter. A zero-length
+    // read must be non-nil; never read surrounding characters to test support.
+    // Spotlight's direct path keeps application suggestions in the query field.
+    if (!before.length && !backspace && !spotlight &&
+        ![client attributedSubstringFromRange:NSMakeRange(selection.location, 0)]) {
+        _usesMarkedText = YES;
+        return [self handleMarkedLetter:letter backspace:NO event:event client:client];
     }
     if (backspace) {
         if (!before.length || selection.length) {
@@ -192,7 +213,7 @@ NSString *displayText(const Composition &composition) {
         // A committed word belongs to the client. Never reinsert it as marked text.
         _previousCommittedEditText = nil;
         _composition.reset();
-        _usesMarkedText = !spotlight;
+        _passThroughWord = YES;
         return NO;
     }
     const NSRange replacement = NSMakeRange(start, before.length + selection.length);
@@ -202,20 +223,32 @@ NSString *displayText(const Composition &composition) {
     return YES;
 }
 
+- (void)setVietnameseMode:(BOOL)enabled client:(id)sender {
+    if (vietnamese == enabled) return;
+    [self commitComposition:sender ?: _activeClient];
+    vietnamese = enabled;
+    refreshModeIndicator();
+}
+
 - (void)activateServer:(id)sender {
     [super activateServer:sender];
+    activeController = self;
+    _activeClient = sender;
     scheduleModeIndicatorRefresh();
 }
 
 - (void)deactivateServer:(id)sender {
     [self commitComposition:sender];
-    _usesMarkedText = NO;
+    if (activeController == self) activeController = nil;
+    _activeClient = nil;
     [super deactivateServer:sender];
     scheduleModeIndicatorRefresh();
 }
 
 - (BOOL)handleEvent:(NSEvent *)event client:(id)sender {
-    if ([self bypassSecureInput] || event.type != NSEventTypeKeyDown) {
+    // IMK gets input for its client from macOS, not a global event tap.
+    // A different app's Secure Event Input must not reject those events.
+    if (event.type != NSEventTypeKeyDown) {
         return NO;
     }
 
@@ -224,9 +257,7 @@ NSString *displayText(const Composition &composition) {
                            NSEventModifierFlagCommand | NSEventModifierFlagOption;
     if (event.keyCode == kVK_ANSI_Z && (modifiers & chordMask) == NSEventModifierFlagOption) {
         if (!event.isARepeat) {
-            [self commitComposition:sender];
-            vietnamese = !vietnamese;
-            refreshModeIndicator();
+            [self setVietnameseMode:!vietnamese client:sender];
         }
         return YES;
     }
@@ -247,6 +278,7 @@ NSString *displayText(const Composition &composition) {
     const unichar key = characters.length == 1 ? [characters characterAtIndex:0] : 0;
     const BOOL letter = (key >= 'a' && key <= 'z') || (key >= 'A' && key <= 'Z');
     const BOOL backspace = event.keyCode == kVK_Delete;
+    if (_passThroughWord && (letter || backspace)) return NO;
     if (letter || (backspace && !_composition.text().empty())) {
         if (_usesMarkedText) {
             return [self handleMarkedLetter:key backspace:backspace event:event client:client];
@@ -274,6 +306,18 @@ int main() {
         modeIndicator = [NSStatusBar.systemStatusBar statusItemWithLength:NSVariableStatusItemLength];
         UpdateController *updates __attribute__((objc_precise_lifetime)) =
             [[UpdateController alloc] initWithStatusItem:modeIndicator];
+        TkeyModeMenu *modeMenu __attribute__((objc_precise_lifetime)) = [[TkeyModeMenu alloc] init];
+        NSMenu *menu = modeIndicator.menu;
+        vietnameseItem = [[NSMenuItem alloc] initWithTitle:@"Tiếng Việt (⌥Z)" action:@selector(chooseMode:) keyEquivalent:@""];
+        englishItem = [[NSMenuItem alloc] initWithTitle:@"Tiếng Anh (⌥Z)" action:@selector(chooseMode:) keyEquivalent:@""];
+        vietnameseItem.target = englishItem.target = modeMenu;
+        vietnameseItem.tag = 1;
+        [menu insertItem:vietnameseItem atIndex:0];
+        [menu insertItem:englishItem atIndex:1];
+        [menu insertItem:NSMenuItem.separatorItem atIndex:2];
+        NSString *version = [bundle objectForInfoDictionaryKey:@"CFBundleShortVersionString"];
+        [menu addItemWithTitle:[NSString stringWithFormat:@"Phiên bản %@", version ?: @"—"]
+                        action:nil keyEquivalent:@""];
         CFNotificationCenterRef notifications = CFNotificationCenterGetDistributedCenter();
         CFNotificationCenterAddObserver(notifications, &inputSourceObserver, inputSourceChanged,
                                         kTISNotifySelectedKeyboardInputSourceChanged, nullptr,

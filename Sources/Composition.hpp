@@ -22,4 +22,7 @@ private:
     UkSharedMem settings_{};
     UkEngine engine_;
     std::string text_;
+    // Beyond the engine budget the suffix is literal; keep the engine prefix intact.
+    std::size_t engineKeys_ = 0;
+    std::size_t literalTail_ = 0;
 };

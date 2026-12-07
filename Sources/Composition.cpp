@@ -32,6 +32,16 @@ Composition::Composition() {
 }
 
 void Composition::type(char key, bool shift, bool capsLock) {
+    // Reserve the ten slots UniKey requires in prepareBuffer(), plus headroom
+    // for Telex edits that reintroduce an escaped key. Stop feeding this word
+    // before UniKey can silently discard the prefix we still display.
+    constexpr std::size_t keyBudget = MAX_UK_ENGINE - 16;
+    if (engineKeys_ >= keyBudget) {
+        text_.push_back(key);
+        ++literalTail_;
+        return;
+    }
+    ++engineKeys_;
     shiftPressed = shift;
     capsLockOn = capsLock;
 
@@ -47,6 +57,11 @@ void Composition::type(char key, bool shift, bool capsLock) {
 }
 
 void Composition::backspace() {
+    if (literalTail_ != 0) {
+        text_.pop_back(); // Literal keys are ASCII.
+        --literalTail_;
+        return;
+    }
     unsigned char output[1024];
     int erased = 0;
     int size = sizeof(output);
@@ -60,6 +75,8 @@ void Composition::backspace() {
 
 void Composition::reset() {
     text_.clear();
+    engineKeys_ = 0;
+    literalTail_ = 0;
     engine_.reset();
 }
 

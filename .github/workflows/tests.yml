@@ -1,0 +1,34 @@
+name: Tkey tests
+on:
+  pull_request:
+  push:
+    branches: [main, fix/tkey-input-update-stability]
+permissions:
+  contents: read
+jobs:
+  macos:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Test all components
+        run: bash test.sh
+      - name: Build both apps and verify signatures
+        run: |
+          bash build.sh
+          bash build-tkey.sh
+          xcrun swiftc -typecheck scripts/install-bundle.swift
+      - name: Exercise bundle installation without changing Input Methods
+        run: |
+          set -euo pipefail
+          scratch="$(mktemp -d)"
+          trap 'rm -rf -- "$scratch"' EXIT
+          candidate="$scratch/staged.app"
+          installed="$scratch/installed.app"
+          ditto "build/Tkey IMK.app" "$candidate"
+          xcrun swift scripts/install-bundle.swift "$candidate" "$installed"
+          codesign --verify --strict "$installed"
+          touch "$installed/old-file"
+          ditto "build/Tkey IMK.app" "$candidate"
+          xcrun swift scripts/install-bundle.swift "$candidate" "$installed"
+          [[ ! -e "$installed/old-file" && -f "$candidate/old-file" ]]
+          codesign --verify --strict "$installed"

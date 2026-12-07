@@ -1,4 +1,5 @@
 #import "UpdateController.h"
+#import "UpdateInternals.h"
 
 #import <CommonCrypto/CommonDigest.h>
 #import <Security/Security.h>
@@ -12,16 +13,17 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
-namespace {
+namespace TkeyUpdate {
 NSString *const repository = @"ludarao/tkey";
 NSString *const releases = @"https://github.com/ludarao/tkey/releases";
 NSString *const lastCheckKey = @"LastGitHubUpdateCheck";
 NSString *const installedAppName = @"Tkey IMK.app";
 const NSTimeInterval checkInterval = 6 * 60 * 60;
+const NSTimeInterval failureRetryInterval = 15 * 60;
 constexpr NSUInteger maxArchiveBytes = 16 * 1024 * 1024;
 constexpr NSUInteger maxExpandedBytes = 64 * 1024 * 1024;
 constexpr NSUInteger maxSignatureBytes = 128;
-constexpr NSUInteger maxReleasePageBytes = 4 * 1024 * 1024;
+constexpr NSUInteger maxReleaseMetadataBytes = 4 * 1024 * 1024;
 constexpr NSUInteger maxArchiveEntries = 1024;
 
 BOOL matches(NSString *value, NSString *pattern) {
@@ -75,24 +77,14 @@ NSData *fetchPublicReleaseData(NSString *url, NSUInteger limit) {
     return runTool([NSURL fileURLWithPath:@"/usr/bin/curl"], arguments, limit);
 }
 
-NSArray *publicReleasePages() {
-    const NSUInteger pageSize = 100;
-    NSMutableArray *pages = [NSMutableArray array];
-    for (NSUInteger page = 1; page <= 10; ++page) {
-        NSString *url = [NSString stringWithFormat:
-            @"https://api.github.com/repos/%@/releases?per_page=%lu&page=%lu", repository,
-            (unsigned long)pageSize, (unsigned long)page];
-        NSData *data = fetchPublicReleaseData(url, maxReleasePageBytes);
-        id entries = data ? [NSJSONSerialization JSONObjectWithData:data options:0 error:nil] : nil;
-        if (![entries isKindOfClass:NSArray.class]) {
-            return nil;
-        }
-        [pages addObject:entries];
-        if ([entries count] < pageSize) {
-            return pages;
-        }
-    }
-    return nil;
+NSDictionary *publicLatestRelease() {
+    // This is the release GitHub designates latest, not the highest tag in
+    // history. One request per check; never fall back to paginating the API.
+    NSString *url = [NSString stringWithFormat:@"https://api.github.com/repos/%@/releases/latest", repository];
+    NSData *data = fetchPublicReleaseData(url, maxReleaseMetadataBytes);
+    id entry = data ? [NSJSONSerialization JSONObjectWithData:data options:0 error:nil] : nil;
+    return [entry isKindOfClass:NSDictionary.class] && [entry[@"tag_name"] isKindOfClass:NSString.class]
+        ? entry : nil;
 }
 
 NSDictionary *newestUpdate(id pages, NSString *current) {
@@ -106,7 +98,8 @@ NSDictionary *newestUpdate(id pages, NSString *current) {
             continue;
         }
         for (id entry in page) {
-            if (![entry isKindOfClass:NSDictionary.class] || [entry[@"draft"] isEqual:@YES]) {
+            if (![entry isKindOfClass:NSDictionary.class] || [entry[@"draft"] isEqual:@YES] ||
+                [entry[@"prerelease"] isEqual:@YES]) {
                 continue;
             }
             NSString *tag = entry[@"tag_name"];
@@ -213,6 +206,8 @@ BOOL extractUpdate(NSData *zip, NSURL *stage, NSUInteger remaining) {
         const mode_t kind = archive_entry_filetype(entry);
         const int64_t size = archive_entry_size(entry);
         const char *rawPath = archive_entry_pathname_utf8(entry);
+        // Keep links forbidden. A future framework-based release needs a
+        // compatibility plan for existing updaters before it ships.
         if (++count > maxArchiveEntries || !rawPath || archive_entry_is_encrypted(entry) ||
             archive_entry_hardlink(entry) || (kind != S_IFDIR && kind != S_IFREG) ||
             size < 0 || static_cast<uint64_t>(size) > remaining) {
@@ -270,7 +265,7 @@ BOOL isUpdateCandidate(NSURL *candidate, NSString *version, NSString *bundleID) 
     NSOperatingSystemVersion os = NSProcessInfo.processInfo.operatingSystemVersion;
     NSString *system = [NSString stringWithFormat:@"%ld.%ld.%ld", os.majorVersion,
                                                   os.minorVersion, os.patchVersion];
-    if (!matches(minimum, @"^[0-9]+([.][0-9]+){0,2}$") ||
+    if (!matches(minimum, @"\\A[0-9]+([.][0-9]+){0,2}\\z") ||
         [minimum compare:system options:NSNumericSearch] == NSOrderedDescending) {
         return NO;
     }
@@ -336,10 +331,15 @@ NSURL *installedDestination() {
 }
 }
 
+using namespace TkeyUpdate;
+
 @implementation UpdateController {
     NSMenuItem *_item;
     NSDictionary *_available;
     BOOL _busy;
+    BOOL _checking;
+    BOOL _reportCheckResult;
+    NSDate *_retryAfter;
     NSTimer *_timer;
 }
 
@@ -353,7 +353,8 @@ NSURL *installedDestination() {
     _item.target = self;
     statusItem.menu = menu;
     __weak UpdateController *weakSelf = self;
-    _timer = [NSTimer scheduledTimerWithTimeInterval:checkInterval repeats:YES
+    // Poll locally once a minute; successful checks still require six hours.
+    _timer = [NSTimer scheduledTimerWithTimeInterval:60 repeats:YES
                                               block:^(NSTimer *) { [weakSelf checkInBackground]; }];
     [self checkInBackground];
     return self;
@@ -364,14 +365,20 @@ NSURL *installedDestination() {
 }
 
 - (void)checkInBackground {
-    NSDate *last = [NSUserDefaults.standardUserDefaults objectForKey:lastCheckKey];
-    if (!last || -last.timeIntervalSinceNow >= checkInterval) {
+    if (_busy || _retryAfter.timeIntervalSinceNow > 0) return;
+    id stored = [NSUserDefaults.standardUserDefaults objectForKey:lastCheckKey];
+    NSDate *last = [stored isKindOfClass:NSDate.class] ? stored : nil;
+    if (!last || last.timeIntervalSinceNow > 0 || -last.timeIntervalSinceNow >= checkInterval) {
         [self check:NO];
     }
 }
 
 - (void)checkManually:(id)sender {
     if (_busy) {
+        if (_checking) {
+            _reportCheckResult = YES;
+            _item.title = @"Đang kiểm tra… Kết quả sẽ hiện khi xong";
+        }
         return;
     }
     if (_available) {
@@ -386,21 +393,30 @@ NSURL *installedDestination() {
         return;
     }
     _busy = YES;
+    _checking = YES;
+    _reportCheckResult = manual;
     _item.title = @"Đang kiểm tra cập nhật…";
-    [NSUserDefaults.standardUserDefaults setObject:NSDate.date forKey:lastCheckKey];
     NSString *version = [NSBundle.mainBundle objectForInfoDictionaryKey:@"CFBundleShortVersionString"];
     dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{
-        NSArray *pages = publicReleasePages();
-        NSDictionary *update = newestUpdate(pages, version);
+        NSDictionary *release = publicLatestRelease();
+        NSDictionary *update = release ? newestUpdate(@[@[release]], version) : nil;
         dispatch_async(dispatch_get_main_queue(), ^{
-            self->_busy = NO;
+            const BOOL reportResult = self->_reportCheckResult;
+            self->_busy = self->_checking = self->_reportCheckResult = NO;
+            if (release) {
+                [NSUserDefaults.standardUserDefaults setObject:NSDate.date forKey:lastCheckKey];
+                self->_retryAfter = nil;
+            } else {
+                // Spread retries across users on a shared connection.
+                self->_retryAfter = [NSDate dateWithTimeIntervalSinceNow:failureRetryInterval + arc4random_uniform(120)];
+            }
             self->_available = update;
             self->_item.title = update ? [NSString stringWithFormat:@"Có bản cập nhật %@…", update[@"version"]]
                                        : @"Kiểm tra cập nhật…";
-            if (!manual) {
+            if (!reportResult) {
                 return;
             }
-            if (!pages) {
+            if (!release) {
                 [self showMessage:@"Không kiểm tra được bản cập nhật"
                            detail:@"Kiểm tra kết nối mạng hoặc mở trang phát hành của Tkey trên GitHub."
                            github:YES];
