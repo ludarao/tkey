@@ -1,0 +1,250 @@
+#import <Cocoa/Cocoa.h>
+#import <Carbon/Carbon.h>
+#import <InputMethodKit/InputMethodKit.h>
+
+#include "Composition.hpp"
+
+namespace {
+bool vietnamese = true;
+NSStatusItem *modeIndicator = nil;
+
+void refreshModeIndicator() {
+    if (!modeIndicator) {
+        return;
+    }
+
+    TISInputSourceRef source = TISCopyCurrentKeyboardInputSource();
+    NSString *selectedID = source
+        ? (__bridge NSString *)TISGetInputSourceProperty(source, kTISPropertyInputSourceID)
+        : nil;
+    NSString *tkeyID = [NSBundle.mainBundle objectForInfoDictionaryKey:@"TISInputSourceID"];
+    const BOOL active = [selectedID isEqualToString:tkeyID];
+    if (source) {
+        CFRelease(source);
+    }
+
+    NSStatusBarButton *button = modeIndicator.button;
+    button.title = vietnamese ? @"VI" : @"EN";
+    button.toolTip = vietnamese ? @"Tkey · Tiếng Việt (⌥Z)" : @"Tkey · Tiếng Anh (⌥Z)";
+    button.accessibilityLabel = button.toolTip;
+    modeIndicator.visible = active;
+}
+
+bool isSpotlightClient(id<IMKTextInput> client) {
+    NSString *bundleID = client.bundleIdentifier;
+    // Spotlight uses the Campo text-input client on newer macOS versions.
+    return [bundleID isEqualToString:@"com.apple.Spotlight"] ||
+           [bundleID isEqualToString:@"com.apple.campo"];
+}
+
+bool validSelection(NSRange selection) {
+    return selection.location < NSNotFound &&
+           selection.length <= NSIntegerMax - selection.location;
+}
+
+NSString *displayText(const Composition &composition) {
+    return [[NSString alloc] initWithBytes:composition.text().data()
+                                   length:composition.text().size()
+                                 encoding:NSUTF8StringEncoding];
+}
+}
+
+@interface VietnameseInputController : IMKInputController
+@end
+
+@implementation VietnameseInputController {
+    Composition _composition;
+    NSUInteger _committedWordEnd;
+    BOOL _usesMarkedText;
+    NSString *_previousCommittedEditText;
+    NSRange _previousCommittedEditRange;
+}
+
+- (id)composedString:(id)sender {
+    return displayText(_composition);
+}
+
+- (void)commitComposition:(id)sender {
+    _previousCommittedEditText = nil;
+    if (_composition.text().empty()) {
+        return;
+    }
+    if (_usesMarkedText) {
+        id<IMKTextInput> client = sender;
+        NSString *text = displayText(_composition);
+        _composition.reset();
+        [client insertText:text replacementRange:NSMakeRange(NSNotFound, 0)];
+    } else {
+        _composition.reset();
+    }
+}
+
+- (void)typeLetter:(unichar)letter modifiers:(NSEventModifierFlags)modifiers {
+    _composition.type(static_cast<char>(letter),
+                      (modifiers & NSEventModifierFlagShift) != 0,
+                      (modifiers & NSEventModifierFlagCapsLock) != 0);
+}
+
+- (BOOL)handleMarkedLetter:(unichar)letter backspace:(BOOL)backspace
+                     event:(NSEvent *)event client:(id<IMKTextInput>)client {
+    if (backspace) {
+        if (_composition.text().empty()) {
+            return NO;
+        }
+        _composition.backspace();
+        if (_composition.text().empty()) {
+            [client insertText:@"" replacementRange:NSMakeRange(NSNotFound, 0)];
+            return YES;
+        }
+    } else {
+        [self typeLetter:letter modifiers:event.modifierFlags];
+    }
+    [self updateComposition];
+    return YES;
+}
+
+- (BOOL)handleCommittedLetter:(unichar)letter backspace:(BOOL)backspace
+                        event:(NSEvent *)event client:(id<IMKTextInput>)client {
+    const NSRange selection = [client selectedRange];
+    NSString *before = displayText(_composition);
+    if (!validSelection(selection)) {
+        _previousCommittedEditText = nil;
+        _composition.reset();
+        _usesMarkedText = YES;
+        if (before.length) {
+            return NO;
+        }
+        return [self handleMarkedLetter:letter backspace:backspace event:event client:client];
+    }
+    const BOOL spotlight = isSpotlightClient(client);
+    if (before.length && (selection.location != _committedWordEnd ||
+        selection.location < before.length || (selection.length && !spotlight))) {
+        _previousCommittedEditText = nil;
+        _composition.reset();
+        before = @"";
+    }
+    if (backspace) {
+        if (!before.length || selection.length) {
+            _previousCommittedEditText = nil;
+            _composition.reset();
+            return NO;
+        }
+        _composition.backspace();
+    } else {
+        // Keep an initial W literal so app names such as Word remain searchable.
+        // The full Telex sequence "uw" can still produce "ư".
+        if (spotlight && !before.length && (letter == 'w' || letter == 'W')) {
+            return NO;
+        }
+        [self typeLetter:letter modifiers:event.modifierFlags];
+    }
+
+    NSString *after = displayText(_composition);
+    const NSUInteger start = selection.location - before.length;
+    _committedWordEnd = start + after.length;
+    NSString *nativeText = backspace ? [before substringToIndex:before.length - 1]
+                                    : [before stringByAppendingString:event.characters];
+    if ([after isEqualToString:nativeText]) {
+        // Ordinary keys keep the client's own editing and suggestion behavior.
+        _previousCommittedEditText = nil;
+        return NO;
+    }
+
+    NSRange wordRange = NSMakeRange(start, before.length);
+    NSString *actual = before.length ? [client attributedSubstringFromRange:wordRange].string : @"";
+    // A client can still return the exact pre-edit text after a committed edit.
+    // Accept that readback only for the same range on the immediately following key.
+    const BOOL previousReadback = _previousCommittedEditText != nil &&
+        NSEqualRanges(wordRange, _previousCommittedEditRange) &&
+        [actual isEqualToString:_previousCommittedEditText];
+    if (before.length && ![actual isEqualToString:before] && !previousReadback) {
+        // A committed word belongs to the client. Never reinsert it as marked text.
+        _previousCommittedEditText = nil;
+        _composition.reset();
+        _usesMarkedText = !spotlight;
+        return NO;
+    }
+    const NSRange replacement = NSMakeRange(start, before.length + selection.length);
+    _previousCommittedEditText = actual;
+    _previousCommittedEditRange = wordRange;
+    [client insertText:after replacementRange:replacement];
+    return YES;
+}
+
+- (void)deactivateServer:(id)sender {
+    [self commitComposition:sender];
+    _usesMarkedText = NO;
+    [super deactivateServer:sender];
+}
+
+- (BOOL)handleEvent:(NSEvent *)event client:(id)sender {
+    if (event.type != NSEventTypeKeyDown) {
+        return NO;
+    }
+
+    const auto modifiers = event.modifierFlags;
+    const auto chordMask = NSEventModifierFlagControl | NSEventModifierFlagShift |
+                           NSEventModifierFlagCommand | NSEventModifierFlagOption;
+    if (event.keyCode == kVK_ANSI_Z && (modifiers & chordMask) == NSEventModifierFlagOption) {
+        if (!event.isARepeat) {
+            [self commitComposition:sender];
+            vietnamese = !vietnamese;
+            refreshModeIndicator();
+        }
+        return YES;
+    }
+
+    if (!vietnamese) {
+        return NO;
+    }
+
+    const auto commandModifiers =
+        NSEventModifierFlagCommand | NSEventModifierFlagControl | NSEventModifierFlagOption;
+    if ((modifiers & commandModifiers) != 0) {
+        [self commitComposition:sender];
+        return NO;
+    }
+
+    id<IMKTextInput> client = sender;
+    NSString *characters = event.characters;
+    const unichar key = characters.length == 1 ? [characters characterAtIndex:0] : 0;
+    const BOOL letter = (key >= 'a' && key <= 'z') || (key >= 'A' && key <= 'Z');
+    const BOOL backspace = event.keyCode == kVK_Delete;
+    if (letter || (backspace && !_composition.text().empty())) {
+        if (_usesMarkedText) {
+            return [self handleMarkedLetter:key backspace:backspace event:event client:client];
+        }
+        return [self handleCommittedLetter:key backspace:backspace event:event client:client];
+    }
+
+    // Navigation, suggestion selection and punctuation stay with the client.
+    [self commitComposition:sender];
+    return NO;
+}
+
+@end
+
+int main() {
+    @autoreleasepool {
+        NSApplication *application = [NSApplication sharedApplication];
+        NSBundle *bundle = NSBundle.mainBundle;
+        NSString *connection = [bundle objectForInfoDictionaryKey:@"InputMethodConnectionName"];
+        IMKServer *server __attribute__((objc_precise_lifetime)) =
+            [[IMKServer alloc] initWithName:connection bundleIdentifier:bundle.bundleIdentifier];
+        if (server == nil) {
+            return 1;
+        }
+        modeIndicator = [NSStatusBar.systemStatusBar statusItemWithLength:NSVariableStatusItemLength];
+        NSDistributedNotificationCenter *notifications = NSDistributedNotificationCenter.defaultCenter;
+        id observer = [notifications addObserverForName:(__bridge NSString *)kTISNotifySelectedKeyboardInputSourceChanged
+                                                 object:nil
+                                                  queue:NSOperationQueue.mainQueue
+                                             usingBlock:^(NSNotification *) { refreshModeIndicator(); }];
+        refreshModeIndicator();
+        [application run];
+        [notifications removeObserver:observer];
+        [NSStatusBar.systemStatusBar removeStatusItem:modeIndicator];
+        modeIndicator = nil;
+    }
+    return 0;
+}
