@@ -33,6 +33,13 @@ Khi macOS bật Secure Event Input, Tkey xóa trạng thái đang soạn và chu
 
 Trong Spotlight, Tkey áp dụng Telex trực tiếp vào truy vấn để giữ gợi ý tên ứng dụng ngay trong ô tìm kiếm. Chữ `w` đầu từ được giữ nguyên để tìm tên như Word. Gõ `uw` để nhập **ư** trong Spotlight.
 
+### Trình cài Tkey Installer
+
+Chạy `bash build-installer.sh` để tạo `build/Tkey-Installer-<phiên-bản>-macOS.zip` cho Apple Silicon và Intel.
+Giải nén, mở **Tkey Installer**, bấm **Cài Tkey** rồi **Bật Tkey**. Trình cài dùng `~/Library/Input Methods` của tài khoản đang đăng nhập. Nếu macOS chưa chọn được nguồn nhập, bấm **Mở Cài đặt Bàn phím** để chọn Tkey IMK.
+
+Gói build mặc định dùng chữ ký ad-hoc để thử trên máy phát triển. Để phân phối cho người dùng, đặt `GTV_DEVELOPER_ID` và `GTV_NOTARY_PROFILE` trước khi chạy `build-installer.sh`. Script ký và notarize bộ gõ trước khi đóng gói, rồi ký và notarize trình cài.
+
 ### Build và cài trên Mac
 
 1. Chạy `bash install.sh` trên Mac có Xcode Command Line Tools. Script build và cài `Tkey IMK.app` vào `~/Library/Input Methods`. Nếu đã có gói phát hành, có thể giải nén và tự chép app vào cùng thư mục.
