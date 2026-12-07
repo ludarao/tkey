@@ -8,6 +8,7 @@
 namespace {
 bool vietnamese = true;
 NSStatusItem *modeIndicator = nil;
+int inputSourceObserver;
 
 void refreshModeIndicator() {
     if (!modeIndicator) {
@@ -15,12 +16,13 @@ void refreshModeIndicator() {
     }
 
     TISInputSourceRef source = TISCopyCurrentKeyboardInputSource();
-    NSString *selectedID = source
-        ? (__bridge NSString *)TISGetInputSourceProperty(source, kTISPropertyInputSourceID)
-        : nil;
-    NSString *tkeyID = [NSBundle.mainBundle objectForInfoDictionaryKey:@"TISInputSourceID"];
-    const BOOL active = [selectedID isEqualToString:tkeyID];
+    NSBundle *bundle = NSBundle.mainBundle;
+    BOOL active = NO;
     if (source) {
+        NSString *selectedBundle = (__bridge NSString *)TISGetInputSourceProperty(source, kTISPropertyBundleID);
+        NSString *selectedID = (__bridge NSString *)TISGetInputSourceProperty(source, kTISPropertyInputSourceID);
+        active = [selectedBundle isEqualToString:bundle.bundleIdentifier] ||
+                 [selectedID isEqualToString:[bundle objectForInfoDictionaryKey:@"TISInputSourceID"]];
         CFRelease(source);
     }
 
@@ -29,6 +31,15 @@ void refreshModeIndicator() {
     button.toolTip = vietnamese ? @"Tkey · Tiếng Việt (⌥Z)" : @"Tkey · Tiếng Anh (⌥Z)";
     button.accessibilityLabel = button.toolTip;
     modeIndicator.visible = active;
+}
+
+void scheduleModeIndicatorRefresh() {
+    // InputMethodKit can activate a client before Carbon publishes the selected source.
+    dispatch_async(dispatch_get_main_queue(), ^{ refreshModeIndicator(); });
+}
+
+void inputSourceChanged(CFNotificationCenterRef, void *, CFStringRef, const void *, CFDictionaryRef) {
+    scheduleModeIndicatorRefresh();
 }
 
 bool isSpotlightClient(id<IMKTextInput> client) {
@@ -172,10 +183,16 @@ NSString *displayText(const Composition &composition) {
     return YES;
 }
 
+- (void)activateServer:(id)sender {
+    [super activateServer:sender];
+    scheduleModeIndicatorRefresh();
+}
+
 - (void)deactivateServer:(id)sender {
     [self commitComposition:sender];
     _usesMarkedText = NO;
     [super deactivateServer:sender];
+    scheduleModeIndicatorRefresh();
 }
 
 - (BOOL)handleEvent:(NSEvent *)event client:(id)sender {
@@ -238,14 +255,14 @@ int main() {
         modeIndicator = [NSStatusBar.systemStatusBar statusItemWithLength:NSVariableStatusItemLength];
         UpdateController *updates __attribute__((objc_precise_lifetime)) =
             [[UpdateController alloc] initWithStatusItem:modeIndicator];
-        NSDistributedNotificationCenter *notifications = NSDistributedNotificationCenter.defaultCenter;
-        id observer = [notifications addObserverForName:(__bridge NSString *)kTISNotifySelectedKeyboardInputSourceChanged
-                                                 object:nil
-                                                  queue:NSOperationQueue.mainQueue
-                                             usingBlock:^(NSNotification *) { refreshModeIndicator(); }];
+        CFNotificationCenterRef notifications = CFNotificationCenterGetDistributedCenter();
+        CFNotificationCenterAddObserver(notifications, &inputSourceObserver, inputSourceChanged,
+                                        kTISNotifySelectedKeyboardInputSourceChanged, nullptr,
+                                        CFNotificationSuspensionBehaviorDeliverImmediately);
         refreshModeIndicator();
         [application run];
-        [notifications removeObserver:observer];
+        CFNotificationCenterRemoveObserver(notifications, &inputSourceObserver,
+                                           kTISNotifySelectedKeyboardInputSourceChanged, nullptr);
         [NSStatusBar.systemStatusBar removeStatusItem:modeIndicator];
         modeIndicator = nil;
         (void)updates;

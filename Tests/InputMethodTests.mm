@@ -45,10 +45,10 @@
 }
 @end
 
-static NSEvent *event(NSString *text) {
+static NSEvent *event(NSString *text, unsigned short keyCode = 0, NSEventModifierFlags modifiers = 0) {
     return [NSEvent keyEventWithType:NSEventTypeKeyDown location:NSZeroPoint
-        modifierFlags:0 timestamp:0 windowNumber:0 context:nil characters:text
-        charactersIgnoringModifiers:text isARepeat:NO keyCode:0];
+        modifierFlags:modifiers timestamp:0 windowNumber:0 context:nil characters:text
+        charactersIgnoringModifiers:text isARepeat:NO keyCode:keyCode];
 }
 
 static void type(TestController *controller, TestEditor *editor, NSString *keys) {
@@ -111,6 +111,18 @@ int main() {
         type(spotlight, editor, @"wo");
         assert([editor.text isEqualToString:@"wo"]);
         assert(spotlight.markedText == nil);
-        puts("Tkey controller tests passed: committed text, caret, selection, fallback, Spotlight");
+
+        modeIndicator = [NSStatusBar.systemStatusBar statusItemWithLength:NSVariableStatusItemLength];
+        refreshModeIndicator();
+        assert([modeIndicator.button.title isEqualToString:@"VI"]);
+        NSEvent *toggle = event(@"Ω", kVK_ANSI_Z, NSEventModifierFlagOption);
+        assert([spotlight handleEvent:toggle client:editor]);
+        assert([modeIndicator.button.title isEqualToString:@"EN"]);
+        assert(![spotlight handleEvent:event(@"r") client:editor]);
+        assert([spotlight handleEvent:toggle client:editor]);
+        assert([modeIndicator.button.title isEqualToString:@"VI"]);
+        [NSStatusBar.systemStatusBar removeStatusItem:modeIndicator];
+        modeIndicator = nil;
+        puts("Tkey controller tests passed: committed text, caret, selection, fallback, Spotlight, VI/EN indicator");
     }
 }

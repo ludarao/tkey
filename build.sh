@@ -12,6 +12,7 @@ app='build/Tkey IMK.app'
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
 cp Info.plist "$app/Contents/Info.plist"
 cp Vendor/UniKey/COPYING.* "$app/Contents/Resources/"
+cp Resources/TkeyIcon.icns Resources/TkeyInputIcon.pdf "$app/Contents/Resources/"
 /usr/bin/plutil -lint "$app/Contents/Info.plist"
 /usr/bin/xcrun --sdk macosx clang++ "${unikey_flags[@]}" -Wno-invalid-source-encoding \
   -Wno-deprecated-declarations -fobjc-arc -O2 -arch arm64 -arch x86_64 -mmacosx-version-min=13.0 \
