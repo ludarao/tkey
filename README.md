@@ -11,7 +11,7 @@ Tkey là bộ gõ Telex chạy nền cho macOS 13 trở lên, dùng lõi UniKey.
 
 Tkey thử xác minh ô nhập và vùng chữ qua API Trợ năng trước khi thay chữ. Nếu không xác minh được, Tkey chuyển tiếp phím gốc. Khi macOS dừng nhận phím do quá thời gian, dùng mục **Bật lại nhận phím** trên thanh menu.
 
-## Bản thử Tkey IMK 0.4.5
+## Bản thử Tkey IMK 0.4.6
 
 Tkey IMK là nguồn nhập macOS dùng lõi UniKey Telex và bắt đầu ở tiếng Việt. Bấm **Option + Z** khi nguồn nhập **Tkey IMK** đang được chọn để chuyển Việt / Anh. Thoát bản Tkey chạy nền trước khi thử vì cả hai bản dùng cùng phím tắt.
 
@@ -19,9 +19,9 @@ Thanh menu hiện **VI** khi bật Telex và **EN** khi gõ tiếng Anh. Chỉ b
 
 ### Cập nhật
 
-Trong menu **VI / EN**, chọn **Kiểm tra cập nhật…**. Tkey kiểm tra bản phát hành trong repo riêng tư `ludarao/tkey` bằng GitHub CLI. Trên mỗi Mac, cài GitHub CLI và chạy `gh auth login` một lần bằng tài khoản có quyền vào repo. Khi Tkey đang chạy, cứ mỗi sáu giờ menu sẽ tự kiểm tra lại. Bạn cũng có thể kiểm tra ngay từ menu.
+Trong menu **VI / EN**, chọn **Kiểm tra cập nhật…**. Tkey kiểm tra trực tiếp bản phát hành công khai tại `ludarao/tkey`. Từ 0.4.6, tính năng này hoạt động ngay khi có mạng, không cần GitHub CLI hay tài khoản GitHub. Khi Tkey đang chạy, cứ mỗi sáu giờ menu sẽ tự kiểm tra lại.
 
-Nếu có bản mới, chọn **Tải và cài**. Tkey đối chiếu SHA-256 với GitHub, kiểm tra bundle rồi thay app trong `~/Library/Input Methods` và mở lại bộ gõ. Có thể tải thủ công qua nút **Mở GitHub Releases**. Máy đang dùng bản 0.4.4 trở về trước cần cài bản 0.4.5 một lần để có mục cập nhật.
+Nếu có bản mới, chọn **Tải và cài**. Tkey đối chiếu SHA-256 với GitHub, kiểm tra bundle rồi thay app trong `~/Library/Input Methods` và mở lại bộ gõ. Có thể tải thủ công qua nút **Mở GitHub Releases**. Nếu bản đang cài vẫn yêu cầu GitHub CLI, tải và cài 0.4.6 một lần từ GitHub Releases.
 
 Khi phát hành bản tiếp theo, tăng phiên bản trong `Info.plist` và đính kèm gói `Tkey-IMK-<phiên-bản>-macOS.zip` vào GitHub Release có tag `v<phiên-bản>`. Tkey nhận cả bản thử đã phát hành.
 

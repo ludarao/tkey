@@ -16,25 +16,10 @@ BOOL matches(NSString *value, NSString *pattern) {
         [value rangeOfString:pattern options:NSRegularExpressionSearch].location != NSNotFound;
 }
 
-NSURL *gitHubCLI() {
-    for (NSString *path in @[@"/opt/homebrew/bin/gh", @"/usr/local/bin/gh"]) {
-        if ([NSFileManager.defaultManager isExecutableFileAtPath:path]) {
-            return [NSURL fileURLWithPath:path];
-        }
-    }
-    return nil;
-}
-
 NSData *runTool(NSURL *executable, NSArray<NSString *> *arguments) {
     NSTask *task = [[NSTask alloc] init];
     task.executableURL = executable;
     task.arguments = arguments;
-    NSMutableDictionary *environment = [NSProcessInfo.processInfo.environment mutableCopy];
-    environment[@"GH_PROMPT_DISABLED"] = @"1";
-    environment[@"GH_NO_UPDATE_NOTIFIER"] = @"1";
-    [environment removeObjectForKey:@"GH_TOKEN"];
-    [environment removeObjectForKey:@"GITHUB_TOKEN"];
-    task.environment = environment;
     task.standardInput = NSFileHandle.fileHandleWithNullDevice;
     task.standardError = NSFileHandle.fileHandleWithNullDevice;
     NSPipe *output = [NSPipe pipe];
@@ -45,6 +30,35 @@ NSData *runTool(NSURL *executable, NSArray<NSString *> *arguments) {
     NSData *data = [output.fileHandleForReading readDataToEndOfFileAndReturnError:nil];
     [task waitUntilExit];
     return task.terminationStatus == 0 ? data : nil;
+}
+
+NSData *fetchPublicReleaseData(NSString *url, NSURL *output) {
+    NSMutableArray *arguments = [@[@"-q", @"--fail", @"--silent", @"--location",
+        @"--proto", @"=https", @"--proto-redir", @"=https", @"--max-time", @"30",
+        @"--user-agent", @"Tkey IMK updater", @"--url", url] mutableCopy];
+    if (output) {
+        [arguments addObjectsFromArray:@[@"--output", output.path]];
+    }
+    return runTool([NSURL fileURLWithPath:@"/usr/bin/curl"], arguments);
+}
+
+NSArray *publicReleasePages() {
+    const NSUInteger pageSize = 100;
+    NSMutableArray *pages = [NSMutableArray array];
+    for (NSUInteger page = 1; ; ++page) {
+        NSString *url = [NSString stringWithFormat:
+            @"https://api.github.com/repos/%@/releases?per_page=%lu&page=%lu", repository,
+            (unsigned long)pageSize, (unsigned long)page];
+        NSData *data = fetchPublicReleaseData(url, nil);
+        id entries = data ? [NSJSONSerialization JSONObjectWithData:data options:0 error:nil] : nil;
+        if (![entries isKindOfClass:NSArray.class]) {
+            return nil;
+        }
+        [pages addObject:entries];
+        if ([entries count] < pageSize) {
+            return pages;
+        }
+    }
 }
 
 NSDictionary *newestUpdate(id pages, NSString *current) {
@@ -131,7 +145,7 @@ BOOL isUpdateCandidate(NSURL *candidate, NSString *version, NSString *bundleID) 
                    @[@"--verify", @"--deep", @"--strict", @"--all-architectures", candidate.path]) != nil;
 }
 
-NSString *installUpdate(NSDictionary *update, NSURL *executable, NSURL *destination, NSString *bundleID) {
+NSString *installUpdate(NSDictionary *update, NSURL *destination, NSString *bundleID) {
     NSFileManager *files = NSFileManager.defaultManager;
     NSURL *stage = [files URLForDirectory:NSItemReplacementDirectory inDomain:NSUserDomainMask
                        appropriateForURL:destination create:YES error:nil];
@@ -140,9 +154,9 @@ NSString *installUpdate(NSDictionary *update, NSURL *executable, NSURL *destinat
     }
     @try {
         NSURL *archive = [stage URLByAppendingPathComponent:update[@"name"]];
-        NSString *remote = [@"github.com/" stringByAppendingString:repository];
-        if (!runTool(executable, @[@"release", @"download", update[@"tag"], @"--repo", remote,
-                                   @"--pattern", update[@"name"], @"--dir", stage.path])) {
+        NSString *url = [NSString stringWithFormat:@"%@/download/%@/%@", releases,
+                          update[@"tag"], update[@"name"]];
+        if (!fetchPublicReleaseData(url, archive)) {
             return @"Không tải được gói cập nhật từ GitHub.";
         }
         if (![archiveDigest(archive) isEqualToString:update[@"digest"]]) {
@@ -232,27 +246,13 @@ NSURL *installedDestination() {
     if (_busy) {
         return;
     }
-    NSURL *executable = gitHubCLI();
-    if (!executable) {
-        if (manual) {
-            [self showMessage:@"Cần GitHub CLI để kiểm tra bản mới"
-                       detail:@"Cài GitHub CLI và chạy gh auth login để Tkey đọc bản phát hành riêng tư. Bạn cũng có thể mở GitHub Releases."
-                       github:YES];
-        }
-        return;
-    }
-
     _busy = YES;
     _item.title = @"Đang kiểm tra cập nhật…";
     [NSUserDefaults.standardUserDefaults setObject:NSDate.date forKey:lastCheckKey];
     NSString *version = [NSBundle.mainBundle objectForInfoDictionaryKey:@"CFBundleShortVersionString"];
     dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{
-        NSString *endpoint = [NSString stringWithFormat:@"repos/%@/releases?per_page=100", repository];
-        NSData *data = runTool(executable, @[@"api", @"--hostname", @"github.com",
-                                            @"--paginate", @"--slurp", endpoint]);
-        id pages = data ? [NSJSONSerialization JSONObjectWithData:data options:0 error:nil] : nil;
-        BOOL available = [pages isKindOfClass:NSArray.class];
-        NSDictionary *update = available ? newestUpdate(pages, version) : nil;
+        NSArray *pages = publicReleasePages();
+        NSDictionary *update = newestUpdate(pages, version);
         dispatch_async(dispatch_get_main_queue(), ^{
             self->_busy = NO;
             self->_available = update;
@@ -261,9 +261,9 @@ NSURL *installedDestination() {
             if (!manual) {
                 return;
             }
-            if (!available) {
+            if (!pages) {
                 [self showMessage:@"Không kiểm tra được bản cập nhật"
-                           detail:@"Kiểm tra kết nối và đăng nhập GitHub CLI bằng tài khoản có quyền vào ludarao/tkey."
+                           detail:@"Kiểm tra kết nối mạng hoặc mở trang phát hành của Tkey trên GitHub."
                            github:YES];
             } else if (update) {
                 [self offerUpdate:update];
@@ -278,8 +278,7 @@ NSURL *installedDestination() {
 
 - (void)offerUpdate:(NSDictionary *)update {
     NSURL *destination = installedDestination();
-    NSURL *executable = gitHubCLI();
-    if (!destination || !executable) {
+    if (!destination) {
         [self showMessage:@"Có bản Tkey mới"
                    detail:@"Mở GitHub Releases để tải gói mới và cài vào ~/Library/Input Methods."
                    github:YES];
@@ -300,7 +299,7 @@ NSURL *installedDestination() {
     _item.title = @"Đang cài bản cập nhật…";
     NSString *bundleID = NSBundle.mainBundle.bundleIdentifier;
     dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{
-        NSString *failure = installUpdate(update, executable, destination, bundleID);
+        NSString *failure = installUpdate(update, destination, bundleID);
         dispatch_async(dispatch_get_main_queue(), ^{
             self->_busy = NO;
             if (failure) {
