@@ -24,7 +24,7 @@ Khi phát hành bản tiếp theo, tăng phiên bản trong `Info.plist` rồi c
 
 Tkey ưu tiên nhập chữ trực tiếp. Khi ô nhập không cung cấp con trỏ hay vùng chữ có thể kiểm tra, Tkey chuyển sang chế độ chữ đang soạn để giữ hỗ trợ Telex.
 
-Khi macOS bật Secure Event Input, Tkey không xử lý phím hay đổi VI/EN. Nếu một app giữ Secure Event Input và làm ảnh hưởng ô nhập khác, thoát ô nhập được bảo vệ hoặc tắt Secure Keyboard Entry trong chính app đang bật nếu không còn cần; Tkey không vô hiệu hóa cơ chế bảo mật của macOS.
+Tkey IMK chỉ xử lý các sự kiện macOS gửi tới nguồn nhập qua InputMethodKit. IMK không tự ngừng chỉ vì một app khác bật Secure Event Input và không thay đổi cơ chế bảo vệ ô mật khẩu của macOS. Bản Tkey chạy nền vẫn phụ thuộc vào Event Tap: nếu macOS không chuyển phím cho Event Tap, chuyển app không tự khôi phục bộ gõ. Khi đó hãy rời ô nhập được bảo vệ hoặc thoát app đang giữ Secure Input.
 
 Trong Spotlight, Tkey áp dụng Telex trực tiếp vào truy vấn để giữ gợi ý tên ứng dụng ngay trong ô tìm kiếm. Chữ `w` đầu từ được giữ nguyên để tìm tên như Word. Gõ `uw` để nhập **ư** trong Spotlight.
 

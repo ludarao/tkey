@@ -150,30 +150,31 @@ int main() {
 
         editor.bundleIdentifier = @"com.example.editor";
         editor.text = @"";
-        editor.selectedRange = NSMakeRange(NSNotFound, 0);
-        auto *secure = [[TestController alloc] init];
-        type(secure, editor, @"tieengs");
-        assert([secure.markedText isEqualToString:@"tiếng"]);
-        auto *pendingCommit = [[TestController alloc] init];
-        type(pendingCommit, editor, @"Vieetj");
-        assert([pendingCommit.markedText isEqualToString:@"Việt"]);
+        editor.selectedRange = NSMakeRange(0, 0);
+        auto *ordinary = [[TestController alloc] init];
+        // Simulate an unrelated Secure Event Input session. The controller
+        // is passed events by an ordinary client, not by a keyboard tap.
         assert(EnableSecureEventInput() == noErr);
         @try {
             assert(IsSecureEventInputEnabled());
-            [pendingCommit commitComposition:editor];
-            assert(editor.text.length == 0);
-            assert(![secure handleEvent:event(@"r") client:editor]);
-            assert(![secure handleEvent:toggle client:editor]);
+            type(ordinary, editor, @"tieengs");
+            assert([editor.text isEqualToString:@"tiếng"]);
+            assert([ordinary handleEvent:toggle client:editor]);
+            assert(!vietnamese);
+            assert([ordinary handleEvent:toggle client:editor]);
             assert(vietnamese);
-            assert([[secure composedString:nil] length] == 0);
+
+            editor.exposeText = false;
+            auto *marked = [[TestController alloc] init];
+            type(marked, editor, @"Vieetj");
+            assert([marked.markedText isEqualToString:@"Việt"]);
+            [marked commitComposition:editor];
+            assert([editor.text isEqualToString:@"tiếngViệt"]);
         } @finally {
             DisableSecureEventInput();
         }
-        [secure commitComposition:editor];
-        [pendingCommit commitComposition:editor];
-        assert(editor.text.length == 0);
         [NSStatusBar.systemStatusBar removeStatusItem:modeIndicator];
         modeIndicator = nil;
-        puts("Tkey controller tests passed: committed text, caret, selection, fallback, Spotlight, VI/EN indicator, Secure Event Input");
+        puts("Tkey controller tests passed: committed text, caret, selection, fallback, Spotlight, VI/EN indicator, ordinary IMK client with Secure Event Input active");
     }
 }

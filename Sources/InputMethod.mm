@@ -78,7 +78,6 @@ NSString *displayText(const Composition &composition) {
 
 @implementation TkeyModeMenu
 - (void)chooseMode:(NSMenuItem *)item {
-    if (IsSecureEventInputEnabled()) return;
     VietnameseInputController *controller = activeController;
     if (controller) {
         [controller setVietnameseMode:item.tag == 1 client:nil];
@@ -99,31 +98,11 @@ NSString *displayText(const Composition &composition) {
     __weak id _activeClient;
 }
 
-- (void)discardComposition {
-    _composition.reset();
-    _committedWordEnd = 0;
-    _usesMarkedText = NO;
-    _passThroughWord = NO;
-    _previousCommittedEditText = nil;
-    _previousCommittedEditRange = NSMakeRange(NSNotFound, 0);
-}
-
-- (BOOL)bypassSecureInput {
-    if (!IsSecureEventInputEnabled()) {
-        return NO;
-    }
-    [self discardComposition];
-    return YES;
-}
-
 - (id)composedString:(id)sender {
-    return [self bypassSecureInput] ? @"" : displayText(_composition);
+    return displayText(_composition);
 }
 
 - (void)commitComposition:(id)sender {
-    if ([self bypassSecureInput]) {
-        return;
-    }
     const BOOL wasMarked = _usesMarkedText;
     _usesMarkedText = NO;
     _passThroughWord = NO;
@@ -245,7 +224,7 @@ NSString *displayText(const Composition &composition) {
 }
 
 - (void)setVietnameseMode:(BOOL)enabled client:(id)sender {
-    if (vietnamese == enabled || [self bypassSecureInput]) return;
+    if (vietnamese == enabled) return;
     [self commitComposition:sender ?: _activeClient];
     vietnamese = enabled;
     refreshModeIndicator();
@@ -267,7 +246,9 @@ NSString *displayText(const Composition &composition) {
 }
 
 - (BOOL)handleEvent:(NSEvent *)event client:(id)sender {
-    if ([self bypassSecureInput] || event.type != NSEventTypeKeyDown) {
+    // IMK gets input for its client from macOS, not a global event tap.
+    // A different app's Secure Event Input must not reject those events.
+    if (event.type != NSEventTypeKeyDown) {
         return NO;
     }
 
