@@ -11,6 +11,7 @@ public:
     Composition(const Composition &) = delete;
     Composition &operator=(const Composition &) = delete;
 
+    void setInputMethod(UkInputMethod method);
     void type(char key, bool shift, bool capsLock);
     void backspace();
     void reset();

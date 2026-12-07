@@ -146,8 +146,42 @@ int main() {
         [secure commitComposition:editor];
         [pendingCommit commitComposition:editor];
         assert(editor.text.length == 0);
+        NSString *suite = [@"org.tkey.tests." stringByAppendingString:NSUUID.UUID.UUIDString];
+        NSUserDefaults *prefs = [[NSUserDefaults alloc] initWithSuiteName:suite];
+        [prefs setObject:@"vni" forKey:@"TypingMethod"];
+        [prefs setObject:@{@"keyCode": @(kVK_ANSI_X),
+                           @"modifiers": @(NSEventModifierFlagControl | NSEventModifierFlagShift)}
+                   forKey:@"LanguageToggleShortcut"];
+        loadInputPreferences(prefs);
+        assert([toggleShortcutLabel() isEqualToString:@"⌃⇧X"]);
+
+        editor.text = @"";
+        editor.exposeText = true;
+        editor.selectedRange = NSMakeRange(0, 0);
+        auto *vni = [[TestController alloc] init];
+        type(vni, editor, @"tie6ng1 Vie6t5 2026");
+        assert([editor.text isEqualToString:@"tiếng Việt 2026"]);
+        assert(vni.markedText == nil);
+        assert(![vni handleEvent:toggle client:editor]);
+        NSEvent *custom = event(@"X", kVK_ANSI_X, NSEventModifierFlagControl | NSEventModifierFlagShift);
+        assert([vni handleEvent:custom client:editor]);
+        assert(!vietnamese);
+        assert([vni handleEvent:custom client:editor]);
+        assert(vietnamese);
+
+        editor.text = @"";
+        editor.selectedRange = NSMakeRange(NSNotFound, 0);
+        type(vni, editor, @"Vie6t5");
+        assert([vni.markedText isEqualToString:@"Việt"]);
+        [prefs removePersistentDomainForName:suite];
+        loadInputPreferences(prefs);
+        type(vni, editor, @" tieengs");
+        [vni commitComposition:editor];
+        assert([editor.text isEqualToString:@"Việt tiếng"]);
+        assert([toggleShortcutLabel() isEqualToString:@"⌥Z"]);
+
         [NSStatusBar.systemStatusBar removeStatusItem:modeIndicator];
         modeIndicator = nil;
-        puts("Tkey controller tests passed: committed text, caret, selection, fallback, Spotlight, VI/EN indicator, Secure Event Input");
+        puts("Tkey controller tests passed: committed text, caret, selection, fallback, Spotlight, VI/EN indicator, Secure Event Input, VNI and custom shortcut");
     }
 }

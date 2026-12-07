@@ -31,6 +31,13 @@ Composition::Composition() {
     engine_.setCheckKbCaseFunc(keyboardCase);
 }
 
+void Composition::setInputMethod(UkInputMethod method) {
+    if (settings_.input.getIM() != method) {
+        reset();
+        settings_.input.setIM(method);
+    }
+}
+
 void Composition::type(char key, bool shift, bool capsLock) {
     shiftPressed = shift;
     capsLockOn = capsLock;

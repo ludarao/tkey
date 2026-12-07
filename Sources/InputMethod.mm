@@ -3,6 +3,7 @@
 #import <InputMethodKit/InputMethodKit.h>
 
 #include "Composition.hpp"
+#import "InputPreferences.h"
 #import "UpdateController.h"
 
 namespace {
@@ -28,7 +29,8 @@ void refreshModeIndicator() {
 
     NSStatusBarButton *button = modeIndicator.button;
     button.title = vietnamese ? @"VI" : @"EN";
-    button.toolTip = vietnamese ? @"Tkey · Tiếng Việt (⌥Z)" : @"Tkey · Tiếng Anh (⌥Z)";
+    button.toolTip = [NSString stringWithFormat:@"Tkey · %@ (%@)",
+                      vietnamese ? @"Tiếng Việt" : @"Tiếng Anh", toggleShortcutLabel()];
     button.accessibilityLabel = button.toolTip;
     modeIndicator.visible = active;
 }
@@ -66,6 +68,7 @@ NSString *displayText(const Composition &composition) {
 
 @implementation VietnameseInputController {
     Composition _composition;
+    UkInputMethod _appliedMethod;
     NSUInteger _committedWordEnd;
     BOOL _usesMarkedText;
     NSString *_previousCommittedEditText;
@@ -110,13 +113,17 @@ NSString *displayText(const Composition &composition) {
     }
 }
 
-- (void)typeLetter:(unichar)letter modifiers:(NSEventModifierFlags)modifiers {
+- (BOOL)isVniDigit:(unichar)key {
+    return _appliedMethod == UkVni && key >= '0' && key <= '9';
+}
+
+- (void)typeKey:(unichar)letter modifiers:(NSEventModifierFlags)modifiers {
     _composition.type(static_cast<char>(letter),
                       (modifiers & NSEventModifierFlagShift) != 0,
                       (modifiers & NSEventModifierFlagCapsLock) != 0);
 }
 
-- (BOOL)handleMarkedLetter:(unichar)letter backspace:(BOOL)backspace
+- (BOOL)handleMarkedKey:(unichar)letter backspace:(BOOL)backspace
                      event:(NSEvent *)event client:(id<IMKTextInput>)client {
     if (backspace) {
         if (_composition.text().empty()) {
@@ -128,13 +135,21 @@ NSString *displayText(const Composition &composition) {
             return YES;
         }
     } else {
-        [self typeLetter:letter modifiers:event.modifierFlags];
+        const BOOL vniDigit = [self isVniDigit:letter];
+        NSString *before = vniDigit ? displayText(_composition) : nil;
+        [self typeKey:letter modifiers:event.modifierFlags];
+        if (vniDigit && [displayText(_composition) isEqualToString:
+                         [before stringByAppendingString:event.characters]]) {
+            [self commitComposition:client];
+            _usesMarkedText = NO;
+            return YES;
+        }
     }
     [self updateComposition];
     return YES;
 }
 
-- (BOOL)handleCommittedLetter:(unichar)letter backspace:(BOOL)backspace
+- (BOOL)handleCommittedKey:(unichar)letter backspace:(BOOL)backspace
                         event:(NSEvent *)event client:(id<IMKTextInput>)client {
     const NSRange selection = [client selectedRange];
     NSString *before = displayText(_composition);
@@ -145,7 +160,7 @@ NSString *displayText(const Composition &composition) {
         if (before.length) {
             return NO;
         }
-        return [self handleMarkedLetter:letter backspace:backspace event:event client:client];
+        return [self handleMarkedKey:letter backspace:backspace event:event client:client];
     }
     const BOOL spotlight = isSpotlightClient(client);
     if (before.length && (selection.location != _committedWordEnd ||
@@ -153,6 +168,9 @@ NSString *displayText(const Composition &composition) {
         _previousCommittedEditText = nil;
         _composition.reset();
         before = @"";
+    }
+    if (!before.length && [self isVniDigit:letter]) {
+        return NO;
     }
     if (backspace) {
         if (!before.length || selection.length) {
@@ -167,7 +185,7 @@ NSString *displayText(const Composition &composition) {
         if (spotlight && !before.length && (letter == 'w' || letter == 'W')) {
             return NO;
         }
-        [self typeLetter:letter modifiers:event.modifierFlags];
+        [self typeKey:letter modifiers:event.modifierFlags];
     }
 
     NSString *after = displayText(_composition);
@@ -178,6 +196,9 @@ NSString *displayText(const Composition &composition) {
     if ([after isEqualToString:nativeText]) {
         // Ordinary keys keep the client's own editing and suggestion behavior.
         _previousCommittedEditText = nil;
+        if ([self isVniDigit:letter]) {
+            [self discardComposition];
+        }
         return NO;
     }
 
@@ -220,9 +241,7 @@ NSString *displayText(const Composition &composition) {
     }
 
     const auto modifiers = event.modifierFlags;
-    const auto chordMask = NSEventModifierFlagControl | NSEventModifierFlagShift |
-                           NSEventModifierFlagCommand | NSEventModifierFlagOption;
-    if (event.keyCode == kVK_ANSI_Z && (modifiers & chordMask) == NSEventModifierFlagOption) {
+    if (toggleShortcutMatches(event)) {
         if (!event.isARepeat) {
             [self commitComposition:sender];
             vietnamese = !vietnamese;
@@ -242,16 +261,24 @@ NSString *displayText(const Composition &composition) {
         return NO;
     }
 
+    const auto method = preferredInputMethod();
+    if (_appliedMethod != method) {
+        [self commitComposition:sender];
+        [self discardComposition];
+        _composition.setInputMethod(method);
+        _appliedMethod = method;
+    }
+
     id<IMKTextInput> client = sender;
     NSString *characters = event.characters;
     const unichar key = characters.length == 1 ? [characters characterAtIndex:0] : 0;
     const BOOL letter = (key >= 'a' && key <= 'z') || (key >= 'A' && key <= 'Z');
     const BOOL backspace = event.keyCode == kVK_Delete;
-    if (letter || (backspace && !_composition.text().empty())) {
+    if (letter || ((backspace || [self isVniDigit:key]) && !_composition.text().empty())) {
         if (_usesMarkedText) {
-            return [self handleMarkedLetter:key backspace:backspace event:event client:client];
+            return [self handleMarkedKey:key backspace:backspace event:event client:client];
         }
-        return [self handleCommittedLetter:key backspace:backspace event:event client:client];
+        return [self handleCommittedKey:key backspace:backspace event:event client:client];
     }
 
     // Navigation, suggestion selection and punctuation stay with the client.
@@ -264,6 +291,7 @@ NSString *displayText(const Composition &composition) {
 int main() {
     @autoreleasepool {
         NSApplication *application = [NSApplication sharedApplication];
+        loadInputPreferences(NSUserDefaults.standardUserDefaults);
         NSBundle *bundle = NSBundle.mainBundle;
         NSString *connection = [bundle objectForInfoDictionaryKey:@"InputMethodConnectionName"];
         IMKServer *server __attribute__((objc_precise_lifetime)) =
@@ -274,6 +302,10 @@ int main() {
         modeIndicator = [NSStatusBar.systemStatusBar statusItemWithLength:NSVariableStatusItemLength];
         UpdateController *updates __attribute__((objc_precise_lifetime)) =
             [[UpdateController alloc] initWithStatusItem:modeIndicator];
+        InputPreferencesMenu *preferences __attribute__((objc_precise_lifetime)) =
+            [[InputPreferencesMenu alloc] initWithMenu:modeIndicator.menu onChange:^{
+                refreshModeIndicator();
+            }];
         CFNotificationCenterRef notifications = CFNotificationCenterGetDistributedCenter();
         CFNotificationCenterAddObserver(notifications, &inputSourceObserver, inputSourceChanged,
                                         kTISNotifySelectedKeyboardInputSourceChanged, nullptr,
@@ -285,6 +317,7 @@ int main() {
         [NSStatusBar.systemStatusBar removeStatusItem:modeIndicator];
         modeIndicator = nil;
         (void)updates;
+        (void)preferences;
     }
     return 0;
 }
