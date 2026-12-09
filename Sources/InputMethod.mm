@@ -51,6 +51,50 @@ bool isSpotlightClient(id<IMKTextInput> client) {
            [bundleID isEqualToString:@"com.apple.campo"];
 }
 
+NSString *literalBracketForTelexKey(NSEvent *event, unichar character) {
+    // Some keyboard layouts expose Telex horn letters on these physical keys.
+    if (character != u'ơ' && character != u'Ơ' && character != u'ư' && character != u'Ư') {
+        return nil;
+    }
+    const bool shifted = (event.modifierFlags & NSEventModifierFlagShift) != 0;
+    if (event.keyCode == kVK_ANSI_LeftBracket) return shifted ? @"{" : @"[";
+    if (event.keyCode == kVK_ANSI_RightBracket) return shifted ? @"}" : @"]";
+    return nil;
+}
+
+bool isBrowserClient(id<IMKTextInput> client) {
+    NSString *bundleID = client.bundleIdentifier;
+    return [bundleID isEqualToString:@"com.apple.Safari"] ||
+           [bundleID isEqualToString:@"com.google.Chrome"];
+}
+
+constexpr NSTimeInterval toneCorrectionInterval = 2.0;
+struct ToneCorrection {
+    unichar deleted;
+    NSUInteger originalTone;
+    NSTimeInterval time;
+    bool stopCoda;
+};
+
+NSUInteger toneForKey(UkInputMethod method, unichar key) {
+    NSString *keys = method == UkVni ? @"12345" : @"sfrxj";
+    NSString *character = [[NSString stringWithCharacters:&key length:1] lowercaseString];
+    const NSUInteger index = [keys rangeOfString:character options:NSLiteralSearch].location;
+    return index == NSNotFound ? 0 : index + 1;
+}
+
+NSUInteger toneOfWord(NSString *word) {
+    NSString *decomposed = word.decomposedStringWithCanonicalMapping;
+    NSString *tones = @"\u0301\u0300\u0309\u0303\u0323";
+    for (NSUInteger index = 0; index < tones.length; ++index) {
+        NSString *mark = [tones substringWithRange:NSMakeRange(index, 1)];
+        if ([decomposed rangeOfString:mark options:NSLiteralSearch].location != NSNotFound) {
+            return index + 1;
+        }
+    }
+    return 0;
+}
+
 bool validSelection(NSRange selection) {
     return selection.location < NSNotFound &&
            selection.length <= NSIntegerMax - selection.location;
@@ -73,9 +117,11 @@ NSString *displayText(const Composition &composition) {
     BOOL _usesMarkedText;
     NSString *_previousCommittedEditText;
     NSRange _previousCommittedEditRange;
+    ToneCorrection _toneCorrection;
 }
 
 - (void)discardComposition {
+    _toneCorrection = {};
     _composition.reset();
     _committedWordEnd = 0;
     _usesMarkedText = NO;
@@ -83,8 +129,12 @@ NSString *displayText(const Composition &composition) {
     _previousCommittedEditRange = NSMakeRange(NSNotFound, 0);
 }
 
+- (BOOL)secureInputEnabled {
+    return IsSecureEventInputEnabled();
+}
+
 - (BOOL)bypassSecureInput {
-    if (!IsSecureEventInputEnabled()) {
+    if (![self secureInputEnabled]) {
         return NO;
     }
     [self discardComposition];
@@ -99,6 +149,7 @@ NSString *displayText(const Composition &composition) {
     if ([self bypassSecureInput]) {
         return;
     }
+    _toneCorrection = {};
     _previousCommittedEditText = nil;
     if (_composition.text().empty()) {
         return;
@@ -117,10 +168,39 @@ NSString *displayText(const Composition &composition) {
     return _appliedMethod == UkVni && key >= '0' && key <= '9';
 }
 
-- (void)typeKey:(unichar)letter modifiers:(NSEventModifierFlags)modifiers {
+- (void)typeKey:(unichar)letter event:(NSEvent *)event {
+    const auto correction = _toneCorrection;
+    _toneCorrection = {};
+    if (correction.deleted && !event.isARepeat &&
+        event.timestamp >= correction.time && event.timestamp - correction.time <= toneCorrectionInterval) {
+        const NSUInteger tone = toneForKey(_appliedMethod, letter);
+        if (tone && tone != correction.originalTone && (!correction.stopCoda || tone == 1 || tone == 5)) {
+            const char deleted = static_cast<char>(correction.deleted);
+            _composition.type(deleted, deleted >= 'A' && deleted <= 'Z', false);
+        }
+    }
+
+    const auto modifiers = event.modifierFlags;
     _composition.type(static_cast<char>(letter),
                       (modifiers & NSEventModifierFlagShift) != 0,
                       (modifiers & NSEventModifierFlagCapsLock) != 0);
+}
+
+- (void)backspaceWord:(NSString *)before event:(NSEvent *)event {
+    const unichar last = [before characterAtIndex:before.length - 1];
+    NSString *endingConsonants = @"cmnptghCMNPTGH";
+    const NSUInteger tone = !event.isARepeat &&
+        [endingConsonants rangeOfString:[before substringFromIndex:before.length - 1]
+                               options:NSLiteralSearch].location != NSNotFound
+        ? toneOfWord(before) : 0;
+    _toneCorrection = {};
+    if (tone) {
+        NSString *word = before.lowercaseString;
+        const bool stopCoda = [word hasSuffix:@"c"] || [word hasSuffix:@"ch"] ||
+                              [word hasSuffix:@"p"] || [word hasSuffix:@"t"];
+        _toneCorrection = {last, tone, event.timestamp, stopCoda};
+    }
+    _composition.backspace();
 }
 
 - (BOOL)handleMarkedKey:(unichar)letter backspace:(BOOL)backspace
@@ -129,15 +209,23 @@ NSString *displayText(const Composition &composition) {
         if (_composition.text().empty()) {
             return NO;
         }
-        _composition.backspace();
+        NSString *before = displayText(_composition);
+        if (before.length == 1 && [client.bundleIdentifier isEqualToString:@"com.apple.Safari"]) {
+            // Safari owns Delete when its address field is displaying suggestions.
+            [self commitComposition:client];
+            [self discardComposition];
+            return NO;
+        }
+        [self backspaceWord:before event:event];
         if (_composition.text().empty()) {
+            _toneCorrection = {};
             [client insertText:@"" replacementRange:NSMakeRange(NSNotFound, 0)];
             return YES;
         }
     } else {
         const BOOL vniDigit = [self isVniDigit:letter];
         NSString *before = vniDigit ? displayText(_composition) : nil;
-        [self typeKey:letter modifiers:event.modifierFlags];
+        [self typeKey:letter event:event];
         if (vniDigit && [displayText(_composition) isEqualToString:
                          [before stringByAppendingString:event.characters]]) {
             [self commitComposition:client];
@@ -154,6 +242,7 @@ NSString *displayText(const Composition &composition) {
     const NSRange selection = [client selectedRange];
     NSString *before = displayText(_composition);
     if (!validSelection(selection)) {
+        _toneCorrection = {};
         _previousCommittedEditText = nil;
         _composition.reset();
         _usesMarkedText = YES;
@@ -164,7 +253,8 @@ NSString *displayText(const Composition &composition) {
     }
     const BOOL spotlight = isSpotlightClient(client);
     if (before.length && (selection.location != _committedWordEnd ||
-        selection.location < before.length || (selection.length && !spotlight))) {
+        selection.location < before.length || (selection.length && !spotlight && !isBrowserClient(client)))) {
+        _toneCorrection = {};
         _previousCommittedEditText = nil;
         _composition.reset();
         before = @"";
@@ -174,18 +264,17 @@ NSString *displayText(const Composition &composition) {
     }
     if (backspace) {
         if (!before.length || selection.length) {
-            _previousCommittedEditText = nil;
-            _composition.reset();
+            [self discardComposition];
             return NO;
         }
-        _composition.backspace();
+        [self backspaceWord:before event:event];
     } else {
         // Keep an initial W literal so app names such as Word remain searchable.
         // The full Telex sequence "uw" can still produce "ư".
         if (spotlight && !before.length && (letter == 'w' || letter == 'W')) {
             return NO;
         }
-        [self typeKey:letter modifiers:event.modifierFlags];
+        [self typeKey:letter event:event];
     }
 
     NSString *after = displayText(_composition);
@@ -206,16 +295,19 @@ NSString *displayText(const Composition &composition) {
     NSString *actual = before.length ? [client attributedSubstringFromRange:wordRange].string : @"";
     // A client can still return the exact pre-edit text after a committed edit.
     // Accept that readback only for the same range on the immediately following key.
-    const BOOL previousReadback = _previousCommittedEditText != nil &&
+    const BOOL previousReadback = (!selection.length || spotlight) && _previousCommittedEditText != nil &&
         NSEqualRanges(wordRange, _previousCommittedEditRange) &&
         [actual isEqualToString:_previousCommittedEditText];
     if (before.length && ![actual isEqualToString:before] && !previousReadback) {
         // A committed word belongs to the client. Never reinsert it as marked text.
+        _toneCorrection = {};
         _previousCommittedEditText = nil;
         _composition.reset();
         _usesMarkedText = !spotlight;
         return NO;
     }
+    // A browser can select the rest of its suggestion just after our word.
+    // The verified prefix and the actual selection form a single replacement.
     const NSRange replacement = NSMakeRange(start, before.length + selection.length);
     _previousCommittedEditText = actual;
     _previousCommittedEditRange = wordRange;
@@ -272,6 +364,11 @@ NSString *displayText(const Composition &composition) {
     id<IMKTextInput> client = sender;
     NSString *characters = event.characters;
     const unichar key = characters.length == 1 ? [characters characterAtIndex:0] : 0;
+    if (NSString *bracket = literalBracketForTelexKey(event, key)) {
+        [self commitComposition:client];
+        [client insertText:bracket replacementRange:NSMakeRange(NSNotFound, 0)];
+        return YES;
+    }
     const BOOL letter = (key >= 'a' && key <= 'z') || (key >= 'A' && key <= 'Z');
     const BOOL backspace = event.keyCode == kVK_Delete;
     if (letter || ((backspace || [self isVniDigit:key]) && !_composition.text().empty())) {

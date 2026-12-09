@@ -37,17 +37,22 @@
 
 @interface TestController : VietnameseInputController
 @property(nonatomic, copy) NSString *markedText;
+@property(nonatomic) BOOL consultSystemSecureInput;
 @end
 
 @implementation TestController
+- (BOOL)secureInputEnabled {
+    return self.consultSystemSecureInput && [super secureInputEnabled];
+}
 - (void)updateComposition {
     self.markedText = [self composedString:nil];
 }
 @end
 
-static NSEvent *event(NSString *text, unsigned short keyCode = 0, NSEventModifierFlags modifiers = 0) {
+static NSEvent *event(NSString *text, unsigned short keyCode = 0, NSEventModifierFlags modifiers = 0,
+                      NSTimeInterval timestamp = 0) {
     return [NSEvent keyEventWithType:NSEventTypeKeyDown location:NSZeroPoint
-        modifierFlags:modifiers timestamp:0 windowNumber:0 context:nil characters:text
+        modifierFlags:modifiers timestamp:timestamp windowNumber:0 context:nil characters:text
         charactersIgnoringModifiers:text isARepeat:NO keyCode:keyCode];
 }
 
@@ -112,6 +117,87 @@ int main() {
         assert([editor.text isEqualToString:@"wo"]);
         assert(spotlight.markedText == nil);
 
+        for (NSString *browser in @[@"com.apple.Safari", @"com.google.Chrome"]) {
+            editor.bundleIdentifier = browser;
+            editor.text = @"";
+            editor.selectedRange = NSMakeRange(0, 0);
+            auto *query = [[TestController alloc] init];
+            type(query, editor, @"m");
+            editor.text = @"mail.google.com";
+            editor.selectedRange = NSMakeRange(1, editor.text.length - 1);
+            type(query, editor, @"a");
+            editor.text = @"mail.google.com";
+            editor.selectedRange = NSMakeRange(2, editor.text.length - 2);
+            type(query, editor, @"aux");
+            assert([editor.text isEqualToString:@"mẫu"]);
+            assert(query.markedText == nil);
+
+            editor.text = @"";
+            editor.selectedRange = NSMakeRange(0, 0);
+            query = [[TestController alloc] init];
+            type(query, editor, @"d");
+            editor.text = @"drive.google.com";
+            editor.selectedRange = NSMakeRange(1, editor.text.length - 1);
+            type(query, editor, @"di");
+            assert([editor.text isEqualToString:@"đi"]);
+            assert(query.markedText == nil);
+        }
+
+        editor.bundleIdentifier = @"com.example.editor";
+        editor.text = @"";
+        editor.selectedRange = NSMakeRange(0, 0);
+        auto *punctuation = [[TestController alloc] init];
+        type(punctuation, editor, @"a[]{}ddi");
+        assert([editor.text isEqualToString:@"a[]{}đi"]);
+        assert([punctuation handleEvent:event(@"ơ", kVK_ANSI_LeftBracket) client:editor]);
+        assert([punctuation handleEvent:event(@"ư", kVK_ANSI_RightBracket) client:editor]);
+        assert([punctuation handleEvent:event(@"Ơ", kVK_ANSI_LeftBracket, NSEventModifierFlagShift)
+                                    client:editor]);
+        assert([punctuation handleEvent:event(@"Ư", kVK_ANSI_RightBracket, NSEventModifierFlagShift)
+                                    client:editor]);
+        assert([editor.text isEqualToString:@"a[]{}đi[]{}"]);
+        assert(punctuation.markedText == nil);
+        type(punctuation, editor, @";'\x5c/,.!?");
+        assert([editor.text isEqualToString:@"a[]{}đi[]{};'\x5c/,.!?"]);
+        assert(![punctuation handleEvent:event(@"]", kVK_ANSI_RightBracket, NSEventModifierFlagCommand)
+                                     client:editor]);
+
+        editor.bundleIdentifier = @"com.apple.Safari";
+        editor.text = @"zalo ";
+        editor.selectedRange = NSMakeRange(NSNotFound, 0);
+        auto *safariDelete = [[TestController alloc] init];
+        type(safariDelete, editor, @"k");
+        assert([safariDelete.markedText isEqualToString:@"k"]);
+        assert(![safariDelete handleEvent:event(@"\x7f", kVK_Delete) client:editor]);
+        assert([editor.text isEqualToString:@"zalo k"]);
+        [editor insertText:@"" replacementRange:NSMakeRange(5, 1)];
+        assert([editor.text isEqualToString:@"zalo "]);
+        editor.bundleIdentifier = @"com.example.editor";
+
+        for (NSNumber *time in @[@11.0, @13.0]) {
+            editor.text = @"";
+            editor.selectedRange = NSMakeRange(0, 0);
+            auto *correction = [[TestController alloc] init];
+            type(correction, editor, @"heets");
+            assert([editor.text isEqualToString:@"hết"]);
+            if (![correction handleEvent:event(@"\x7f", kVK_Delete, 0, 10.0) client:editor]) {
+                [editor insertText:@"" replacementRange:NSMakeRange(editor.text.length - 1, 1)];
+            }
+            assert([editor.text isEqualToString:@"hế"]);
+            assert([correction handleEvent:event(@"j", kVK_ANSI_J, 0, time.doubleValue) client:editor]);
+            assert([editor.text isEqualToString:time.doubleValue == 11.0 ? @"hệt" : @"hệ"]);
+        }
+
+        editor.text = @"";
+        editor.selectedRange = NSMakeRange(NSNotFound, 0);
+        auto *markedCorrection = [[TestController alloc] init];
+        type(markedCorrection, editor, @"heets");
+        assert([markedCorrection.markedText isEqualToString:@"hết"]);
+        assert([markedCorrection handleEvent:event(@"\x7f", kVK_Delete, 0, 10.0) client:editor]);
+        assert([markedCorrection.markedText isEqualToString:@"hế"]);
+        assert([markedCorrection handleEvent:event(@"j", kVK_ANSI_J, 0, 11.0) client:editor]);
+        assert([markedCorrection.markedText isEqualToString:@"hệt"]);
+
         modeIndicator = [NSStatusBar.systemStatusBar statusItemWithLength:NSVariableStatusItemLength];
         refreshModeIndicator();
         assert([modeIndicator.button.title isEqualToString:@"VI"]);
@@ -131,6 +217,7 @@ int main() {
         auto *pendingCommit = [[TestController alloc] init];
         type(pendingCommit, editor, @"Vieetj");
         assert([pendingCommit.markedText isEqualToString:@"Việt"]);
+        secure.consultSystemSecureInput = pendingCommit.consultSystemSecureInput = YES;
         assert(EnableSecureEventInput() == noErr);
         @try {
             assert(IsSecureEventInputEnabled());
@@ -143,6 +230,7 @@ int main() {
         } @finally {
             DisableSecureEventInput();
         }
+        secure.consultSystemSecureInput = pendingCommit.consultSystemSecureInput = NO;
         [secure commitComposition:editor];
         [pendingCommit commitComposition:editor];
         assert(editor.text.length == 0);
@@ -168,6 +256,8 @@ int main() {
         assert(!vietnamese);
         assert([vni handleEvent:custom client:editor]);
         assert(vietnamese);
+        type(vni, editor, @"[]{}");
+        assert([editor.text isEqualToString:@"tiếng Việt 2026[]{}"]);
 
         editor.text = @"";
         editor.selectedRange = NSMakeRange(NSNotFound, 0);
@@ -182,6 +272,6 @@ int main() {
 
         [NSStatusBar.systemStatusBar removeStatusItem:modeIndicator];
         modeIndicator = nil;
-        puts("Tkey controller tests passed: committed text, caret, selection, fallback, Spotlight, VI/EN indicator, Secure Event Input, VNI and custom shortcut");
+        puts("Tkey controller tests passed: committed text, caret, selection, fallback, Spotlight, VI/EN indicator, Secure Event Input, VNI, custom shortcut, literal bracket, tone correction and browser autocomplete");
     }
 }
