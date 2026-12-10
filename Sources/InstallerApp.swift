@@ -10,11 +10,24 @@ final class InstallerApp: NSObject, NSApplicationDelegate {
     private let status = NSTextField(wrappingLabelWithString:
         "Cài bộ gõ cho tài khoản Mac này. Bạn có thể bật Tkey ngay sau khi cài.")
     private let primary = NSButton(title: "Cài Tkey", target: nil, action: nil)
-    private let settings = NSButton(title: "Mở Cài đặt Bàn phím", target: nil, action: nil)
+    private let updateButton = NSButton(title: "Kiểm tra cập nhật…", target: nil, action: nil)
+    private let settings = NSButton(title: "Cài đặt Bàn phím", target: nil, action: nil)
     private let progress = NSProgressIndicator()
-    private var installed: URL?
+    private let destination = TkeyInstaller.destination
+    private let bundledVersion = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? ""
+    private var availableUpdate: [String: String]?
     private var previousProcesses: [NSRunningApplication] = []
     private var busy = false
+    private var checking = false
+
+    private var installedVersion: String? {
+        TkeyInstaller.installedVersion(at: destination)
+    }
+
+    private var hasNewerBundledVersion: Bool {
+        guard let version = installedVersion else { return true }
+        return bundledVersion.compare(version, options: .numeric) == .orderedDescending
+    }
 
     static func main() {
         let app = NSApplication.shared
@@ -25,7 +38,6 @@ final class InstallerApp: NSObject, NSApplicationDelegate {
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
-        let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? ""
         let icon = NSImageView(image: NSApplication.shared.applicationIconImage)
         icon.imageScaling = .scaleProportionallyUpOrDown
         icon.widthAnchor.constraint(equalToConstant: 58).isActive = true
@@ -33,7 +45,7 @@ final class InstallerApp: NSObject, NSApplicationDelegate {
 
         let title = NSTextField(labelWithString: "Cài đặt Tkey IMK")
         title.font = .systemFont(ofSize: 24, weight: .semibold)
-        let subtitle = NSTextField(labelWithString: "Phiên bản \(version)  ·  Telex và VNI Windows")
+        let subtitle = NSTextField(labelWithString: "Trình cài \(bundledVersion)  ·  Telex và VNI Windows")
         subtitle.textColor = .secondaryLabelColor
 
         let header = NSStackView(views: [icon, vertical([title, subtitle], spacing: 4)])
@@ -43,6 +55,8 @@ final class InstallerApp: NSObject, NSApplicationDelegate {
         primary.target = self
         primary.action = #selector(advance)
         primary.keyEquivalent = "\r"
+        updateButton.target = self
+        updateButton.action = #selector(checkOrInstallUpdate)
         settings.target = self
         settings.action = #selector(openKeyboardSettings)
         settings.isHidden = true
@@ -50,7 +64,7 @@ final class InstallerApp: NSObject, NSApplicationDelegate {
         progress.controlSize = .small
         progress.isDisplayedWhenStopped = false
 
-        let actions = NSStackView(views: [progress, settings, primary])
+        let actions = NSStackView(views: [progress, settings, updateButton, primary])
         actions.spacing = 10
         actions.alignment = .centerY
 
@@ -78,12 +92,16 @@ final class InstallerApp: NSObject, NSApplicationDelegate {
         menu.addItem(appItem)
         NSApp.mainMenu = menu
         window.title = "Tkey Installer"
+        refreshInstalledActions()
         window.center()
         window.makeKeyAndOrderFront(nil)
         if #available(macOS 14.0, *) {
             NSApp.activate()
         } else {
             NSApp.activate(ignoringOtherApps: true)
+        }
+        if installedVersion != nil {
+            checkForUpdate()
         }
     }
 
@@ -99,48 +117,134 @@ final class InstallerApp: NSObject, NSApplicationDelegate {
         busy = value
         primary.isEnabled = !value
         settings.isEnabled = !value
+        updateButton.isEnabled = !value && !checking
         window.standardWindowButton(.closeButton)?.isEnabled = !value
         if value { progress.startAnimation(nil) } else { progress.stopAnimation(nil) }
     }
 
-    @objc private func advance() {
-        if let installed {
-            enable(installed)
-        } else {
-            install()
+    private func refreshInstalledActions() {
+        primary.action = #selector(advance)
+        updateButton.title = "Kiểm tra cập nhật…"
+        availableUpdate = nil
+        guard let version = installedVersion else {
+            primary.title = "Cài Tkey"
+            updateButton.isHidden = true
+            settings.isHidden = true
+            return
         }
+        updateButton.isHidden = false
+        settings.isHidden = false
+        let bundledUpdate = hasNewerBundledVersion
+        primary.title = bundledUpdate ? "Cài bản \(bundledVersion)" : "Bật Tkey"
+        status.stringValue = bundledUpdate
+            ? "Đang dùng Tkey \(version). Có thể cài bản \(bundledVersion) đi kèm trình cài."
+            : "Tkey \(version) đã được cài cho tài khoản này."
+    }
+
+    @objc private func advance() {
+        if hasNewerBundledVersion {
+            install()
+        } else {
+            enable(destination)
+        }
+    }
+
+    @objc private func checkOrInstallUpdate() {
+        if let update = availableUpdate {
+            installUpdate(update)
+        } else {
+            checkForUpdate()
+        }
+    }
+
+    private func checkForUpdate() {
+        guard !checking, !busy, let currentVersion = installedVersion else { return }
+        let version = hasNewerBundledVersion ? bundledVersion : currentVersion
+        checking = true
+        updateButton.isEnabled = false
+        updateButton.title = "Đang kiểm tra…"
+        DispatchQueue.global(qos: .utility).async {
+            var failure: NSString?
+            let update = TkeyFindUpdate(version, &failure)
+            let message = failure as String?
+            DispatchQueue.main.async {
+                self.checking = false
+                self.updateButton.isEnabled = !self.busy
+                self.updateButton.title = "Kiểm tra cập nhật…"
+                guard !self.busy, self.installedVersion == currentVersion else { return }
+                if let update, let version = update["version"] {
+                    self.availableUpdate = update
+                    self.updateButton.title = "Cập nhật lên \(version)"
+                    self.status.stringValue = "Có bản Tkey \(version). Bấm Cập nhật để tải, xác thực và cài ngay."
+                } else if let message {
+                    self.status.stringValue = message
+                } else if !self.hasNewerBundledVersion {
+                    self.status.stringValue = "Tkey \(currentVersion) đã là phiên bản mới nhất."
+                }
+            }
+        }
+    }
+
+    private func rememberRunningTkey() {
+        let installedPath = destination.resolvingSymlinksInPath().path
+        previousProcesses = NSRunningApplication.runningApplications(withBundleIdentifier: TkeyInstaller.bundleID)
+            .filter { $0.bundleURL?.resolvingSymlinksInPath().path == installedPath }
     }
 
     private func install() {
         let payload = Bundle.main.bundleURL.appendingPathComponent("Contents/Helpers/\(TkeyInstaller.appName)")
-        guard let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String else {
+        guard !bundledVersion.isEmpty else {
             status.stringValue = "Không đọc được phiên bản trong trình cài."
             return
         }
-        let directory = TkeyInstaller.installDirectory
-        let destination = directory.appendingPathComponent(TkeyInstaller.appName)
-        previousProcesses = NSRunningApplication.runningApplications(withBundleIdentifier: TkeyInstaller.bundleID)
-            .filter { $0.bundleURL?.resolvingSymlinksInPath().path == destination.resolvingSymlinksInPath().path }
-
+        rememberRunningTkey()
         setBusy(true)
         status.stringValue = "Đang kiểm tra và cài Tkey…"
+        let directory = TkeyInstaller.installDirectory
+        let version = bundledVersion
         DispatchQueue.global(qos: .userInitiated).async {
             let result = Result { try TkeyInstaller.install(payload: payload, version: version, in: directory) }
-            DispatchQueue.main.async { self.finished(result) }
+            DispatchQueue.main.async {
+                self.setBusy(false)
+                switch result {
+                case .success:
+                    self.finishedInstall()
+                case .failure(let error):
+                    self.status.stringValue = "Chưa cài được Tkey. \(error.localizedDescription)"
+                }
+            }
         }
     }
 
-    private func finished(_ result: Result<URL, Error>) {
-        setBusy(false)
-        switch result {
-        case .success(let destination):
-            installed = destination
-            _ = TkeyInstaller.register(destination)
-            status.stringValue = "Đã cài Tkey IMK. Bấm Bật Tkey để chọn làm nguồn nhập."
-            primary.title = "Bật Tkey"
-            settings.isHidden = false
-        case .failure(let error):
-            status.stringValue = "Chưa cài được Tkey. \(error.localizedDescription)"
+    private func installUpdate(_ update: [String: String]) {
+        guard !busy, installedVersion != nil else { return }
+        rememberRunningTkey()
+        setBusy(true)
+        status.stringValue = "Đang tải và xác thực bản cập nhật Tkey…"
+        let destination = self.destination
+        DispatchQueue.global(qos: .userInitiated).async {
+            let failure = TkeyInstallUpdate(update, destination, TkeyInstaller.bundleID)
+            DispatchQueue.main.async {
+                self.setBusy(false)
+                if let failure {
+                    self.availableUpdate = nil
+                    self.updateButton.title = "Kiểm tra cập nhật…"
+                    self.status.stringValue = failure
+                } else {
+                    self.finishedInstall()
+                }
+            }
+        }
+    }
+
+    private func finishedInstall() {
+        _ = TkeyInstaller.register(destination)
+        refreshInstalledActions()
+        if TkeyInstaller.isSelected {
+            enable(destination)
+        } else {
+            let version = installedVersion ?? bundledVersion
+            status.stringValue = "Đã cài Tkey \(version). Bấm Bật Tkey để chọn làm nguồn nhập."
         }
     }
 

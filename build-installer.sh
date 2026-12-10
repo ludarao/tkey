@@ -59,8 +59,11 @@ PLIST
 /usr/bin/plutil -lint "$candidate/Contents/Info.plist"
 
 for architecture in arm64 x86_64; do
+  /usr/bin/xcrun --sdk macosx clang++ -std=c++11 -arch "$architecture" -mmacosx-version-min=13.0 \
+    -O2 -fobjc-arc -Wno-deprecated-declarations -c Sources/UpdateController.mm -o "$stage/update-$architecture.o"
   /usr/bin/xcrun --sdk macosx swiftc -O -target "$architecture-apple-macosx13.0" \
-    Sources/InstallerCore.swift Sources/InstallerApp.swift -o "$stage/installer-$architecture"
+    -import-objc-header Sources/UpdateController.h Sources/InstallerCore.swift Sources/InstallerApp.swift \
+    "$stage/update-$architecture.o" -lc++ -larchive -framework Security -o "$stage/installer-$architecture"
 done
 /usr/bin/xcrun lipo -create "$stage/installer-arm64" "$stage/installer-x86_64" -output "$binary"
 

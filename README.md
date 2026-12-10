@@ -11,7 +11,7 @@ Tkey là bộ gõ Telex chạy nền cho macOS 13 trở lên, dùng lõi UniKey.
 
 Tkey thử xác minh ô nhập và vùng chữ qua API Trợ năng trước khi thay chữ. Nếu không xác minh được, Tkey chuyển tiếp phím gốc. Khi macOS dừng nhận phím do quá thời gian, dùng mục **Bật lại nhận phím** trên thanh menu.
 
-## Bản thử Tkey IMK 0.4.14 dựa trên 0.4.8
+## Bản thử Tkey IMK 0.4.15 dựa trên 0.4.8
 
 Tkey IMK là nguồn nhập macOS dùng lõi UniKey và bắt đầu ở tiếng Việt. Bấm **Option + Z** theo mặc định để chuyển Việt/Anh khi đang chọn **Tkey IMK**. Trong menu **VI / EN**, chọn **Kiểu gõ → Telex** hoặc **VNI Windows**. Với VNI Windows, gõ `tie6ng1 Vie6t5` để ra **tiếng Việt**.
 
@@ -39,6 +39,8 @@ Trong Spotlight, Tkey áp dụng Telex trực tiếp vào truy vấn để giữ
 
 Chạy `bash build-installer.sh` để tạo `build/Tkey-Installer-<phiên-bản>-macOS.zip` cho Apple Silicon và Intel.
 Giải nén, mở **Tkey Installer**, bấm **Cài Tkey** rồi **Bật Tkey**. Trình cài dùng `~/Library/Input Methods` của tài khoản đang đăng nhập. Nếu macOS chưa chọn được nguồn nhập, bấm **Mở Cài đặt Bàn phím** để chọn Tkey IMK.
+
+Giữ lại **Tkey Installer** để nâng cấp sau này. Khi mở lại trên máy có Tkey, trình cài kiểm tra bản mới. Chọn **Cập nhật lên…** để tải, xác thực và cài bộ gõ ngay trong cửa sổ. Nếu Tkey đang là nguồn nhập được chọn, trình cài sẽ nạp lại bộ gõ sau khi cập nhật.
 
 Gói build mặc định dùng chữ ký ad-hoc để thử trên máy phát triển. Để phân phối cho người dùng, đặt `GTV_DEVELOPER_ID` và `GTV_NOTARY_PROFILE` trước khi chạy `build-installer.sh`. Script ký và notarize bộ gõ trước khi đóng gói, rồi ký và notarize trình cài.
 

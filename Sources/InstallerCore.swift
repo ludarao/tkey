@@ -10,6 +10,7 @@ enum TkeyInstaller {
     enum InstallError: LocalizedError {
         case invalidPayload
         case unexpectedDestination
+        case installationInProgress
         case newerVersion(String)
 
         var errorDescription: String? {
@@ -18,6 +19,8 @@ enum TkeyInstaller {
                 return "Gói Tkey đi kèm không hợp lệ hoặc chữ ký không khớp."
             case .unexpectedDestination:
                 return "Vị trí cài đặt đang chứa một mục khác. Trình cài chưa thay đổi mục đó."
+            case .installationInProgress:
+                return "Một trình cài khác đang thay đổi Tkey. Hãy thử lại."
             case .newerVersion(let version):
                 return "Máy đã có Tkey \(version), mới hơn bản trong trình cài."
             }
@@ -27,6 +30,20 @@ enum TkeyInstaller {
     static var installDirectory: URL {
         FileManager.default.homeDirectoryForCurrentUser
             .appendingPathComponent("Library/Input Methods", isDirectory: true)
+    }
+
+    static var destination: URL {
+        installDirectory.appendingPathComponent(appName, isDirectory: true)
+    }
+
+    static func installedVersion(at bundle: URL) -> String? {
+        guard (try? isDirectory(bundle.deletingLastPathComponent())) == true,
+              (try? isDirectory(bundle)) == true,
+              let details = info(bundle),
+              details["CFBundleIdentifier"] as? String == bundleID else {
+            return nil
+        }
+        return details["CFBundleShortVersionString"] as? String
     }
 
     static func info(_ bundle: URL) -> [String: Any]? {
@@ -76,6 +93,16 @@ enum TkeyInstaller {
         let candidate = stage.appendingPathComponent(appName, isDirectory: true)
         try files.copyItem(at: payload, to: candidate)
         try verify(candidate, version: version)
+
+        let installLock = try directory.withUnsafeFileSystemRepresentation { path in
+            guard let path else { throw InstallError.unexpectedDestination }
+            return open(path, O_RDONLY | O_DIRECTORY | O_NOFOLLOW, 0)
+        }
+        guard installLock >= 0 else { throw NSError(domain: NSPOSIXErrorDomain, code: Int(errno)) }
+        defer { _ = close(installLock) }
+        guard flock(installLock, LOCK_EX | LOCK_NB) == 0 else {
+            throw InstallError.installationInProgress
+        }
 
         let replacing = try isDirectory(destination)
         if replacing {
