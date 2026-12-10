@@ -6,9 +6,15 @@
 #import "InputPreferences.h"
 #import "UpdateController.h"
 
+@interface VietnameseInputController : IMKInputController
+- (void)toggleModeForClient:(id)sender;
+@end
+
 namespace {
 bool vietnamese = true;
 NSStatusItem *modeIndicator = nil;
+NSMenuItem *modeToggleItem = nil;
+__weak VietnameseInputController *activeController = nil;
 int inputSourceObserver;
 
 bool currentSourceIsTkey() {
@@ -36,7 +42,13 @@ void refreshModeIndicator() {
     button.toolTip = [NSString stringWithFormat:@"Tkey · %@ (%@)",
                       vietnamese ? @"Tiếng Việt" : @"Tiếng Anh", toggleShortcutLabel()];
     button.accessibilityLabel = button.toolTip;
-    modeIndicator.visible = currentSourceIsTkey();
+    modeToggleItem.title = vietnamese ? @"Chuyển sang tiếng Anh (EN)" : @"Chuyển sang tiếng Việt (VI)";
+    modeIndicator.visible = activeController != nil || currentSourceIsTkey();
+}
+
+void toggleLanguageMode() {
+    vietnamese = !vietnamese;
+    refreshModeIndicator();
 }
 
 void scheduleModeIndicatorRefresh() {
@@ -110,10 +122,34 @@ NSString *displayText(const Composition &composition) {
 }
 
 @interface TkeyMenuActions : NSObject
+- (instancetype)initWithMenu:(NSMenu *)menu;
 - (void)quitTkey:(id)sender;
 @end
 
 @implementation TkeyMenuActions
+- (instancetype)initWithMenu:(NSMenu *)menu {
+    self = [super init];
+    if (!self) return nil;
+    modeToggleItem = [menu insertItemWithTitle:@"" action:@selector(toggleMode:)
+                                keyEquivalent:@"" atIndex:0];
+    modeToggleItem.target = self;
+    [menu addItem:NSMenuItem.separatorItem];
+    NSMenuItem *quit = [menu addItemWithTitle:@"Thoát Tkey" action:@selector(quitTkey:)
+                               keyEquivalent:@""];
+    quit.target = self;
+    refreshModeIndicator();
+    return self;
+}
+
+- (void)toggleMode:(id)sender {
+    VietnameseInputController *controller = activeController;
+    if (controller) {
+        [controller toggleModeForClient:controller.client];
+    } else {
+        toggleLanguageMode();
+    }
+}
+
 - (void)quitTkey:(id)sender {
     if (currentSourceIsTkey()) {
         TISInputSourceRef layout = TISCopyCurrentASCIICapableKeyboardLayoutInputSource();
@@ -132,9 +168,6 @@ NSString *displayText(const Composition &composition) {
     }
     [NSApp terminate:sender];
 }
-@end
-
-@interface VietnameseInputController : IMKInputController
 @end
 
 @implementation VietnameseInputController {
@@ -338,14 +371,24 @@ NSString *displayText(const Composition &composition) {
     return YES;
 }
 
+- (void)toggleModeForClient:(id)sender {
+    [self commitComposition:sender];
+    [self discardComposition];
+    toggleLanguageMode();
+}
+
 - (void)activateServer:(id)sender {
     [super activateServer:sender];
-    scheduleModeIndicatorRefresh();
+    activeController = self;
+    refreshModeIndicator();
 }
 
 - (void)deactivateServer:(id)sender {
     [self commitComposition:sender];
     _usesMarkedText = NO;
+    if (activeController == self) {
+        activeController = nil;
+    }
     [super deactivateServer:sender];
     scheduleModeIndicatorRefresh();
 }
@@ -358,9 +401,8 @@ NSString *displayText(const Composition &composition) {
     const auto modifiers = event.modifierFlags;
     if (toggleShortcutMatches(event)) {
         if (!event.isARepeat) {
-            [self commitComposition:sender];
-            vietnamese = !vietnamese;
-            refreshModeIndicator();
+            activeController = self;
+            [self toggleModeForClient:sender];
         }
         return YES;
     }
@@ -426,11 +468,8 @@ int main() {
             [[InputPreferencesMenu alloc] initWithMenu:modeIndicator.menu onChange:^{
                 refreshModeIndicator();
             }];
-        TkeyMenuActions *menuActions __attribute__((objc_precise_lifetime)) = [[TkeyMenuActions alloc] init];
-        [modeIndicator.menu addItem:NSMenuItem.separatorItem];
-        NSMenuItem *quit = [modeIndicator.menu addItemWithTitle:@"Thoát Tkey" action:@selector(quitTkey:)
-                                                 keyEquivalent:@""];
-        quit.target = menuActions;
+        TkeyMenuActions *menuActions __attribute__((objc_precise_lifetime)) =
+            [[TkeyMenuActions alloc] initWithMenu:modeIndicator.menu];
         CFNotificationCenterRef notifications = CFNotificationCenterGetDistributedCenter();
         CFNotificationCenterAddObserver(notifications, &inputSourceObserver, inputSourceChanged,
                                         kTISNotifySelectedKeyboardInputSourceChanged, nullptr,
@@ -441,6 +480,7 @@ int main() {
                                            kTISNotifySelectedKeyboardInputSourceChanged, nullptr);
         [NSStatusBar.systemStatusBar removeStatusItem:modeIndicator];
         modeIndicator = nil;
+        modeToggleItem = nil;
         (void)updates;
         (void)preferences;
         (void)menuActions;

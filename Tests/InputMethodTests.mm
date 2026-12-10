@@ -38,9 +38,13 @@
 @interface TestController : VietnameseInputController
 @property(nonatomic, copy) NSString *markedText;
 @property(nonatomic) BOOL consultSystemSecureInput;
+@property(nonatomic, weak) TestEditor *testClient;
 @end
 
 @implementation TestController
+- (id<IMKTextInput, NSObject>)client {
+    return (id<IMKTextInput, NSObject>)self.testClient;
+}
 - (BOOL)secureInputEnabled {
     return self.consultSystemSecureInput && [super secureInputEnabled];
 }
@@ -213,14 +217,39 @@ int main() {
         assert([markedCorrection.markedText isEqualToString:@"hệt"]);
 
         modeIndicator = [NSStatusBar.systemStatusBar statusItemWithLength:NSVariableStatusItemLength];
-        refreshModeIndicator();
+        modeIndicator.menu = [[NSMenu alloc] init];
+        TkeyMenuActions *menuActions __attribute__((objc_precise_lifetime)) =
+            [[TkeyMenuActions alloc] initWithMenu:modeIndicator.menu];
+
+        auto *coldStart = [[TestController alloc] init];
         assert([modeIndicator.button.title isEqualToString:@"VI"]);
+        assert([modeToggleItem.title isEqualToString:@"Chuyển sang tiếng Anh (EN)"]);
         NSEvent *toggle = event(@"Ω", kVK_ANSI_Z, NSEventModifierFlagOption);
-        assert([spotlight handleEvent:toggle client:editor]);
+        assert([coldStart handleEvent:toggle client:editor]);
+        assert(modeIndicator.visible);
         assert([modeIndicator.button.title isEqualToString:@"EN"]);
-        assert(![spotlight handleEvent:event(@"r") client:editor]);
-        assert([spotlight handleEvent:toggle client:editor]);
+        assert([modeToggleItem.title isEqualToString:@"Chuyển sang tiếng Việt (VI)"]);
+        assert(![coldStart handleEvent:event(@"r") client:editor]);
+        [modeIndicator.menu performActionForItemAtIndex:0];
         assert([modeIndicator.button.title isEqualToString:@"VI"]);
+
+        editor.bundleIdentifier = @"com.example.editor";
+        editor.text = @"";
+        editor.selectedRange = NSMakeRange(NSNotFound, 0);
+        auto *menuController = [[TestController alloc] init];
+        menuController.testClient = editor;
+        activeController = menuController;
+        type(menuController, editor, @"tieengs");
+        assert(editor.text.length == 0);
+        [modeIndicator.menu performActionForItemAtIndex:0];
+        assert([editor.text isEqualToString:@"tiếng"]);
+        assert([modeIndicator.button.title isEqualToString:@"EN"]);
+        assert([[menuController composedString:nil] length] == 0);
+
+        activeController = nil;
+        [modeIndicator.menu performActionForItemAtIndex:0];
+        assert([modeIndicator.button.title isEqualToString:@"VI"]);
+        (void)menuActions;
 
         editor.bundleIdentifier = @"com.example.editor";
         editor.text = @"";
@@ -286,6 +315,6 @@ int main() {
 
         [NSStatusBar.systemStatusBar removeStatusItem:modeIndicator];
         modeIndicator = nil;
-        puts("Tkey controller tests passed: committed text, caret, selection, fallback, Spotlight, VI/EN indicator, Secure Event Input, VNI, custom shortcut, literal bracket, tone correction, browser autocomplete and native pass-through");
+        puts("Tkey controller tests passed: committed text, caret, selection, fallback, Spotlight, VI/EN indicator, Secure Event Input, VNI, custom shortcut, literal bracket, tone correction, browser autocomplete, native pass-through, cold-start shortcut and menu toggle");
     }
 }
