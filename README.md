@@ -11,7 +11,7 @@ Tkey là bộ gõ Telex chạy nền cho macOS 13 trở lên, dùng lõi UniKey.
 
 Tkey thử xác minh ô nhập và vùng chữ qua API Trợ năng trước khi thay chữ. Nếu không xác minh được, Tkey chuyển tiếp phím gốc. Khi macOS dừng nhận phím do quá thời gian, dùng mục **Bật lại nhận phím** trên thanh menu.
 
-## Bản thử Tkey IMK 0.4.12 dựa trên 0.4.8
+## Bản thử Tkey IMK 0.4.13 dựa trên 0.4.8
 
 Tkey IMK là nguồn nhập macOS dùng lõi UniKey và bắt đầu ở tiếng Việt. Bấm **Option + Z** theo mặc định để chuyển Việt/Anh khi đang chọn **Tkey IMK**. Trong menu **VI / EN**, chọn **Kiểu gõ → Telex** hoặc **VNI Windows**. Với VNI Windows, gõ `tie6ng1 Vie6t5` để ra **tiếng Việt**.
 
@@ -29,7 +29,7 @@ Nếu có bản mới, chọn **Tải và cài**. Từ 0.4.8, Tkey xác thực c
 
 Khi phát hành bản tiếp theo, tăng phiên bản trong `Info.plist` rồi chạy `bash scripts/package-release.sh`. Script tạo gói `Tkey-IMK-<phiên-bản>-macOS.zip` và chữ ký `.zip.sig` trong thư mục `build`. Đính kèm cả hai vào GitHub Release có tag `v<phiên-bản>` trước khi công bố. Giữ khóa riêng ở ngoài repo và GitHub. Script đọc khóa ở `~/Library/Application Support/Tkey Release Signing/release-p256.pem` hoặc đường dẫn do `TKEY_RELEASE_KEY` chỉ định.
 
-Tkey ưu tiên nhập chữ trực tiếp. Khi ô nhập không cung cấp con trỏ hay vùng chữ có thể kiểm tra, Tkey chuyển sang chế độ chữ đang soạn để giữ hỗ trợ Telex.
+Tkey ưu tiên nhập chữ trực tiếp. Khi ô nhập không cung cấp con trỏ hay vùng chữ có thể kiểm tra, Tkey chuyển sang chế độ chữ đang soạn để giữ hỗ trợ Telex. Trong Safari, Chrome và Spotlight, Tkey chuyển tiếp phím gốc nếu chưa xác minh được vị trí cần sửa.
 
 Khi macOS bật Secure Event Input, Tkey xóa trạng thái đang soạn và chuyển tiếp phím nguyên gốc.
 

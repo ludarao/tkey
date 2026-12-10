@@ -48,8 +48,7 @@ void inputSourceChanged(CFNotificationCenterRef, void *, CFStringRef, const void
     scheduleModeIndicatorRefresh();
 }
 
-bool isSpotlightClient(id<IMKTextInput> client) {
-    NSString *bundleID = client.bundleIdentifier;
+bool isSpotlightClient(NSString *bundleID) {
     // Spotlight uses the Campo text-input client on newer macOS versions.
     return [bundleID isEqualToString:@"com.apple.Spotlight"] ||
            [bundleID isEqualToString:@"com.apple.campo"];
@@ -66,8 +65,7 @@ NSString *literalBracketForTelexKey(NSEvent *event, unichar character) {
     return nil;
 }
 
-bool isBrowserClient(id<IMKTextInput> client) {
-    NSString *bundleID = client.bundleIdentifier;
+bool isBrowserClient(NSString *bundleID) {
     return [bundleID isEqualToString:@"com.apple.Safari"] ||
            [bundleID isEqualToString:@"com.google.Chrome"];
 }
@@ -238,14 +236,7 @@ NSString *displayText(const Composition &composition) {
         if (_composition.text().empty()) {
             return NO;
         }
-        NSString *before = displayText(_composition);
-        if (before.length == 1 && [client.bundleIdentifier isEqualToString:@"com.apple.Safari"]) {
-            // Safari owns Delete when its address field is displaying suggestions.
-            [self commitComposition:client];
-            [self discardComposition];
-            return NO;
-        }
-        [self backspaceWord:before event:event];
+        [self backspaceWord:displayText(_composition) event:event];
         if (_composition.text().empty()) {
             _toneCorrection = {};
             [client insertText:@"" replacementRange:NSMakeRange(NSNotFound, 0)];
@@ -268,21 +259,26 @@ NSString *displayText(const Composition &composition) {
 
 - (BOOL)handleCommittedKey:(unichar)letter backspace:(BOOL)backspace
                         event:(NSEvent *)event client:(id<IMKTextInput>)client {
+    NSString *bundleID = client.bundleIdentifier;
+    const BOOL spotlight = isSpotlightClient(bundleID);
+    const BOOL directOnly = spotlight || isBrowserClient(bundleID);
     const NSRange selection = [client selectedRange];
     NSString *before = displayText(_composition);
     if (!validSelection(selection)) {
-        _toneCorrection = {};
-        _previousCommittedEditText = nil;
-        _composition.reset();
+        [self discardComposition];
+        // The address/search field may ignore marked text while changing its
+        // inline suggestion. Leave its native keys available until it reports a range.
+        if (directOnly) {
+            return NO;
+        }
         _usesMarkedText = YES;
         if (before.length) {
             return NO;
         }
         return [self handleMarkedKey:letter backspace:backspace event:event client:client];
     }
-    const BOOL spotlight = isSpotlightClient(client);
     if (before.length && (selection.location != _committedWordEnd ||
-        selection.location < before.length || (selection.length && !spotlight && !isBrowserClient(client)))) {
+        selection.location < before.length || (selection.length && !directOnly))) {
         _toneCorrection = {};
         _previousCommittedEditText = nil;
         _composition.reset();
@@ -329,10 +325,8 @@ NSString *displayText(const Composition &composition) {
         [actual isEqualToString:_previousCommittedEditText];
     if (before.length && ![actual isEqualToString:before] && !previousReadback) {
         // A committed word belongs to the client. Never reinsert it as marked text.
-        _toneCorrection = {};
-        _previousCommittedEditText = nil;
-        _composition.reset();
-        _usesMarkedText = !spotlight;
+        [self discardComposition];
+        _usesMarkedText = !directOnly;
         return NO;
     }
     // A browser can select the rest of its suggestion just after our word.

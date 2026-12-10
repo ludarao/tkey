@@ -162,16 +162,30 @@ int main() {
         assert(![punctuation handleEvent:event(@"]", kVK_ANSI_RightBracket, NSEventModifierFlagCommand)
                                      client:editor]);
 
-        editor.bundleIdentifier = @"com.apple.Safari";
-        editor.text = @"zalo ";
-        editor.selectedRange = NSMakeRange(NSNotFound, 0);
-        auto *safariDelete = [[TestController alloc] init];
-        type(safariDelete, editor, @"k");
-        assert([safariDelete.markedText isEqualToString:@"k"]);
-        assert(![safariDelete handleEvent:event(@"\x7f", kVK_Delete) client:editor]);
-        assert([editor.text isEqualToString:@"zalo k"]);
-        [editor insertText:@"" replacementRange:NSMakeRange(5, 1)];
-        assert([editor.text isEqualToString:@"zalo "]);
+        for (NSString *bundleID in @[@"com.apple.Safari", @"com.google.Chrome", @"com.apple.campo"]) {
+            editor.bundleIdentifier = bundleID;
+            editor.text = @"";
+            editor.selectedRange = NSMakeRange(NSNotFound, NSNotFound);
+            auto *address = [[TestController alloc] init];
+            type(address, editor, @"abc");
+            assert([editor.text isEqualToString:@"abc"]);
+            assert(address.markedText == nil);
+            assert(![address handleEvent:event(@"\x7f", kVK_Delete) client:editor]);
+
+            editor.text = @"";
+            editor.selectedRange = NSMakeRange(0, 0);
+            editor.exposeText = false;
+            type(address, editor, @"ddi abc");
+            assert([editor.text isEqualToString:@"ddi abc"]);
+            assert(address.markedText == nil);
+
+            editor.text = @"";
+            editor.selectedRange = NSMakeRange(0, 0);
+            editor.exposeText = true;
+            [address commitComposition:editor];
+            type(address, editor, @"ddi");
+            assert([editor.text isEqualToString:@"đi"]);
+        }
         editor.bundleIdentifier = @"com.example.editor";
 
         for (NSNumber *time in @[@11.0, @13.0]) {
@@ -272,6 +286,6 @@ int main() {
 
         [NSStatusBar.systemStatusBar removeStatusItem:modeIndicator];
         modeIndicator = nil;
-        puts("Tkey controller tests passed: committed text, caret, selection, fallback, Spotlight, VI/EN indicator, Secure Event Input, VNI, custom shortcut, literal bracket, tone correction and browser autocomplete");
+        puts("Tkey controller tests passed: committed text, caret, selection, fallback, Spotlight, VI/EN indicator, Secure Event Input, VNI, custom shortcut, literal bracket, tone correction, browser autocomplete and native pass-through");
     }
 }
