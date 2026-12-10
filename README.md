@@ -1,6 +1,6 @@
 # Tkey
 
-Tkey là bộ gõ Telex cho macOS 13 trở lên, dùng lõi UniKey. **Tkey IMK** là bản ưu tiên phát triển và có trình tự cập nhật. Không chạy đồng thời hai bản vì chúng dùng chung phím tắt.
+Tkey là bộ gõ Telex và VNI cho macOS 13 trở lên, dùng lõi UniKey. **Tkey IMK** là bản ưu tiên phát triển và có trình tự cập nhật. Không chạy đồng thời hai bản vì chúng dùng chung phím tắt.
 
 ## Tkey.app chạy nền (bản cũ, 0.4.0)
 
@@ -8,11 +8,15 @@ Bản dùng Event Tap được giữ để tương thích, không có tự cập
 
 Nếu ứng dụng đích phản hồi chậm hoặc chưa xác nhận lần đổi dấu trước, bản chạy nền để phím hiện tại và phần còn lại của từ đi qua, không thử thay chữ theo vị trí chưa xác nhận. Nếu macOS dừng Event Tap, chọn **Bật lại nhận phím**. Nên dùng Tkey IMK nếu thường gặp tình trạng này.
 
-## Bản thử Tkey IMK 0.4.8
+## Tkey IMK
 
-Tkey IMK là nguồn nhập macOS dùng lõi UniKey Telex và bắt đầu ở tiếng Việt. Bấm **Option + Z** khi nguồn nhập **Tkey IMK** đang được chọn để chuyển Việt / Anh. Thoát bản Tkey chạy nền trước khi thử vì cả hai bản dùng cùng phím tắt.
+Tkey IMK là nguồn nhập macOS dùng lõi UniKey và bắt đầu ở tiếng Việt. Bấm **Option + Z** theo mặc định để chuyển Việt/Anh khi đang chọn **Tkey IMK**. Trong menu **VI / EN**, chọn **Kiểu gõ → Telex** hoặc **VNI Windows**. Với VNI Windows, gõ `tie6ng1 Vie6t5` để ra **tiếng Việt**.
 
-Thanh menu hiện **VI** khi bật Telex và **EN** khi gõ tiếng Anh. Bấm biểu tượng để chọn tiếng Việt hoặc tiếng Anh và xem phiên bản hiện tại. Phím tắt dùng vị trí phím Z trên bàn phím US; khi dùng layout khác, có thể chọn chế độ bằng menu. Chỉ báo ẩn khi chuyển sang nguồn nhập khác. Trong menu nguồn nhập, nhận ra Tkey bằng biểu tượng **T** và chữ **u** nhỏ.
+Trong **VI / EN → Phím tắt chuyển Việt/Anh**, chọn **Đổi phím tắt…**. Giữ Option hoặc Control rồi bấm một chữ cái, số hoặc Space và chọn **Lưu**. Có thể dùng thêm Shift hoặc Command và khôi phục **⌥Z** từ cùng menu. Tkey ghi nhớ kiểu gõ và phím tắt khi mở lại.
+
+Thanh menu hiện **VI** khi bật bộ gõ tiếng Việt và **EN** khi gõ tiếng Anh. Chỉ báo ẩn khi chuyển sang nguồn nhập khác. Trong menu nguồn nhập, nhận ra Tkey bằng biểu tượng **T** và chữ **u** nhỏ.
+
+Dùng mục đầu tiên trong menu **VI / EN** để chuyển Việt/Anh bằng chuột. Chọn **VI / EN → Thoát Tkey** để trở về bố cục bàn phím thường và đóng bộ gõ. Để dùng lại, chọn **Tkey IMK** trong menu nguồn nhập của macOS.
 
 ### Cập nhật
 
@@ -22,11 +26,20 @@ Nếu có bản mới, chọn **Tải và cài**. Từ 0.4.8, Tkey xác thực c
 
 Khi phát hành bản tiếp theo, tăng phiên bản trong `Info.plist` rồi chạy `bash scripts/package-release.sh`. Script tạo gói `Tkey-IMK-<phiên-bản>-macOS.zip` và chữ ký `.zip.sig` trong thư mục `build`. Đính kèm cả hai vào GitHub Release có tag `v<phiên-bản>` trước khi công bố. Giữ khóa riêng ở ngoài repo và GitHub. Script đọc khóa ở `~/Library/Application Support/Tkey Release Signing/release-p256.pem` hoặc đường dẫn do `TKEY_RELEASE_KEY` chỉ định.
 
-Tkey ưu tiên nhập chữ trực tiếp. Khi ô nhập không cung cấp con trỏ hay vùng chữ có thể kiểm tra, Tkey chuyển sang chế độ chữ đang soạn để giữ hỗ trợ Telex.
+Tkey ưu tiên nhập chữ trực tiếp. Khi ô nhập không cung cấp con trỏ hay vùng chữ có thể kiểm tra, Tkey chuyển sang chế độ chữ đang soạn để giữ hỗ trợ Telex. Trong Safari, Chrome và Spotlight, Tkey chuyển tiếp phím gốc nếu chưa xác minh được vị trí cần sửa.
 
 Tkey IMK chỉ xử lý các sự kiện macOS gửi tới nguồn nhập qua InputMethodKit. IMK không tự ngừng chỉ vì một app khác bật Secure Event Input và không thay đổi cơ chế bảo vệ ô mật khẩu của macOS. Bản Tkey chạy nền vẫn phụ thuộc vào Event Tap: nếu macOS không chuyển phím cho Event Tap, chuyển app không tự khôi phục bộ gõ. Khi đó hãy rời ô nhập được bảo vệ hoặc thoát app đang giữ Secure Input.
 
 Trong Spotlight, Tkey áp dụng Telex trực tiếp vào truy vấn để giữ gợi ý tên ứng dụng ngay trong ô tìm kiếm. Chữ `w` đầu từ được giữ nguyên để tìm tên như Word. Gõ `uw` để nhập **ư** trong Spotlight.
+
+### Trình cài Tkey Installer
+
+Chạy `bash build-installer.sh` để tạo `build/Tkey-Installer-<phiên-bản>-macOS.zip` cho Apple Silicon và Intel.
+Giải nén, mở **Tkey Installer**, bấm **Cài Tkey** rồi **Bật Tkey**. Trình cài dùng `~/Library/Input Methods` của tài khoản đang đăng nhập. Nếu macOS chưa chọn được nguồn nhập, bấm **Mở Cài đặt Bàn phím** để chọn Tkey IMK.
+
+Giữ lại **Tkey Installer** để nâng cấp sau này. Khi mở lại trên máy có Tkey, trình cài kiểm tra bản ổn định mới nhất. Chọn **Cập nhật lên…** để tải, xác thực và cài bộ gõ ngay trong cửa sổ. Nếu Tkey đang là nguồn nhập được chọn, trình cài sẽ nạp lại bộ gõ sau khi cập nhật.
+
+Gói build mặc định dùng chữ ký ad-hoc để thử trên máy phát triển. Để phân phối cho người dùng, đặt `GTV_DEVELOPER_ID` và `GTV_NOTARY_PROFILE` trước khi chạy `build-installer.sh`. Script ký và notarize bộ gõ trước khi đóng gói, rồi ký và notarize trình cài.
 
 ### Build và cài trên Mac
 

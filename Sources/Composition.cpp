@@ -31,6 +31,13 @@ Composition::Composition() {
     engine_.setCheckKbCaseFunc(keyboardCase);
 }
 
+void Composition::setInputMethod(UkInputMethod method) {
+    if (settings_.input.getIM() != method) {
+        reset();
+        settings_.input.setIM(method);
+    }
+}
+
 void Composition::type(char key, bool shift, bool capsLock) {
     // Reserve the ten slots UniKey requires in prepareBuffer(), plus headroom
     // for Telex edits that reintroduce an escaped key. Stop feeding this word

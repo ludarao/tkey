@@ -10,6 +10,7 @@
 #include <fcntl.h>
 #include <memory>
 #include <stdio.h>
+#include <sys/file.h>
 #include <sys/stat.h>
 #include <unistd.h>
 
@@ -289,12 +290,19 @@ NSString *installUpdate(NSDictionary *update, NSURL *destination, NSString *bund
         return @"Mã SHA-256 của gói tải về không khớp với bản đã ký.";
     }
 
+    struct stat installedEntry{};
+    if (lstat(destination.fileSystemRepresentation, &installedEntry) != 0 ||
+        !S_ISDIR(installedEntry.st_mode)) {
+        return @"Không tìm thấy bundle Tkey đã cài.";
+    }
+
     NSFileManager *files = NSFileManager.defaultManager;
     NSURL *stage = [files URLForDirectory:NSItemReplacementDirectory inDomain:NSUserDomainMask
                        appropriateForURL:destination create:YES error:nil];
     if (!stage) {
         return @"Không tạo được thư mục cập nhật.";
     }
+    int installLock = -1;
     @try {
         if (!extractUpdate(archive, stage, maxExpandedBytes)) {
             return @"Gói cập nhật không hợp lệ hoặc vượt giới hạn giải nén 64 MB.";
@@ -302,6 +310,16 @@ NSString *installUpdate(NSDictionary *update, NSURL *destination, NSString *bund
         NSURL *candidate = [stage URLByAppendingPathComponent:installedAppName];
         if (!isUpdateCandidate(candidate, update[@"version"], bundleID)) {
             return @"Phiên bản, chữ ký hoặc yêu cầu macOS của gói cập nhật không hợp lệ.";
+        }
+
+        NSURL *directory = destination.URLByDeletingLastPathComponent;
+        installLock = open(directory.fileSystemRepresentation, O_RDONLY | O_DIRECTORY | O_NOFOLLOW);
+        if (installLock < 0 || flock(installLock, LOCK_EX | LOCK_NB) != 0) {
+            return @"Một trình cài khác đang thay đổi Tkey hoặc thư mục cài đặt không truy cập được.";
+        }
+        if (lstat(destination.fileSystemRepresentation, &installedEntry) != 0 ||
+            !S_ISDIR(installedEntry.st_mode)) {
+            return @"Tkey đã được thay đổi trong lúc cập nhật.";
         }
 
         NSURL *info = [destination URLByAppendingPathComponent:@"Contents/Info.plist"];
@@ -318,6 +336,7 @@ NSString *installUpdate(NSDictionary *update, NSURL *destination, NSString *bund
         }
         return nil;
     } @finally {
+        if (installLock >= 0) close(installLock);
         [files removeItemAtURL:stage error:nil];
     }
 }
@@ -332,6 +351,18 @@ NSURL *installedDestination() {
 }
 
 using namespace TkeyUpdate;
+
+NSDictionary<NSString *, NSString *> *TkeyFindUpdate(NSString *currentVersion, NSString **failure) {
+    NSDictionary *release = publicLatestRelease();
+    if (failure) {
+        *failure = release ? nil : @"Không kiểm tra được bản cập nhật. Hãy kiểm tra kết nối mạng rồi thử lại.";
+    }
+    return release ? newestUpdate(@[@[release]], currentVersion) : nil;
+}
+
+NSString *TkeyInstallUpdate(NSDictionary<NSString *, NSString *> *update, NSURL *destination, NSString *bundleID) {
+    return installUpdate(update, destination, bundleID);
+}
 
 @implementation UpdateController {
     NSMenuItem *_item;
@@ -398,12 +429,12 @@ using namespace TkeyUpdate;
     _item.title = @"Đang kiểm tra cập nhật…";
     NSString *version = [NSBundle.mainBundle objectForInfoDictionaryKey:@"CFBundleShortVersionString"];
     dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{
-        NSDictionary *release = publicLatestRelease();
-        NSDictionary *update = release ? newestUpdate(@[@[release]], version) : nil;
+        NSString *failure = nil;
+        NSDictionary *update = TkeyFindUpdate(version, &failure);
         dispatch_async(dispatch_get_main_queue(), ^{
             const BOOL reportResult = self->_reportCheckResult;
             self->_busy = self->_checking = self->_reportCheckResult = NO;
-            if (release) {
+            if (!failure) {
                 [NSUserDefaults.standardUserDefaults setObject:NSDate.date forKey:lastCheckKey];
                 self->_retryAfter = nil;
             } else {
@@ -416,9 +447,9 @@ using namespace TkeyUpdate;
             if (!reportResult) {
                 return;
             }
-            if (!release) {
+            if (failure) {
                 [self showMessage:@"Không kiểm tra được bản cập nhật"
-                           detail:@"Kiểm tra kết nối mạng hoặc mở trang phát hành của Tkey trên GitHub."
+                           detail:failure
                            github:YES];
             } else if (update) {
                 [self offerUpdate:update];
@@ -454,7 +485,7 @@ using namespace TkeyUpdate;
     _item.title = @"Đang cài bản cập nhật…";
     NSString *bundleID = NSBundle.mainBundle.bundleIdentifier;
     dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{
-        NSString *failure = installUpdate(update, destination, bundleID);
+        NSString *failure = TkeyInstallUpdate(update, destination, bundleID);
         dispatch_async(dispatch_get_main_queue(), ^{
             self->_busy = NO;
             if (failure) {

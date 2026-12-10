@@ -14,7 +14,7 @@ if [[ "$(uname -s)" == Darwin ]]; then
   "${CXX:-c++}" "${unikey_flags[@]}" -Wno-invalid-source-encoding -Wno-deprecated-declarations \
     -fobjc-arc "${unikey_sources[@]}" -framework Cocoa -framework Carbon -framework InputMethodKit \
     -framework Security -larchive \
-    Tests/InputMethodTests.mm "$tmp_dir/update-controller.o" -o "$tmp_dir/input-method-tests"
+    Tests/InputMethodTests.mm Sources/InputPreferences.mm "$tmp_dir/update-controller.o" -o "$tmp_dir/input-method-tests"
   "$tmp_dir/input-method-tests"
   "${CXX:-c++}" -std=c++11 -Wno-deprecated-declarations -fobjc-arc \
     -I Sources -framework Cocoa -framework Security -larchive Tests/UpdateTests.mm "$tmp_dir/update-controller.o" -o "$tmp_dir/update-tests"

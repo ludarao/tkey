@@ -67,5 +67,15 @@ int main() {
     word.backspace();
     assert(word.text() == "t");
 
+    word.setInputMethod(UkVni);
+    assert(word.text().empty());
+    type(word, "tie6ng1");
+    assert(word.text() == "tiếng");
+    word.backspace();
+    assert(word.text() == "tiến");
+    word.setInputMethod(UkTelex);
+    type(word, "Vieetj");
+    assert(word.text() == "Việt");
+
     std::cout << "UniKey composition checks passed\n";
 }
