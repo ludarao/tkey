@@ -11,13 +11,15 @@ Tkey là bộ gõ Telex chạy nền cho macOS 13 trở lên, dùng lõi UniKey.
 
 Tkey thử xác minh ô nhập và vùng chữ qua API Trợ năng trước khi thay chữ. Nếu không xác minh được, Tkey chuyển tiếp phím gốc. Khi macOS dừng nhận phím do quá thời gian, dùng mục **Bật lại nhận phím** trên thanh menu.
 
-## Bản thử Tkey IMK 0.4.11 dựa trên 0.4.8
+## Bản thử Tkey IMK 0.4.12 dựa trên 0.4.8
 
 Tkey IMK là nguồn nhập macOS dùng lõi UniKey và bắt đầu ở tiếng Việt. Bấm **Option + Z** theo mặc định để chuyển Việt/Anh khi đang chọn **Tkey IMK**. Trong menu **VI / EN**, chọn **Kiểu gõ → Telex** hoặc **VNI Windows**. Với VNI Windows, gõ `tie6ng1 Vie6t5` để ra **tiếng Việt**.
 
 Trong **VI / EN → Phím tắt chuyển Việt/Anh**, chọn **Đổi phím tắt…**. Giữ Option hoặc Control rồi bấm một chữ cái, số hoặc Space và chọn **Lưu**. Có thể dùng thêm Shift hoặc Command và khôi phục **⌥Z** từ cùng menu. Tkey ghi nhớ kiểu gõ và phím tắt khi mở lại.
 
 Thanh menu hiện **VI** khi bật bộ gõ tiếng Việt và **EN** khi gõ tiếng Anh. Chỉ báo ẩn khi chuyển sang nguồn nhập khác. Trong menu nguồn nhập, nhận ra Tkey bằng biểu tượng **T** và chữ **u** nhỏ.
+
+Chọn **VI / EN → Thoát Tkey** để trở về bố cục bàn phím thường và đóng bộ gõ. Để dùng lại, chọn **Tkey IMK** trong menu nguồn nhập của macOS.
 
 ### Cập nhật
 

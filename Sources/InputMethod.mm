@@ -11,20 +11,24 @@ bool vietnamese = true;
 NSStatusItem *modeIndicator = nil;
 int inputSourceObserver;
 
+bool currentSourceIsTkey() {
+    TISInputSourceRef source = TISCopyCurrentKeyboardInputSource();
+    if (!source) {
+        return false;
+    }
+
+    NSBundle *bundle = NSBundle.mainBundle;
+    NSString *selectedBundle = (__bridge NSString *)TISGetInputSourceProperty(source, kTISPropertyBundleID);
+    NSString *selectedID = (__bridge NSString *)TISGetInputSourceProperty(source, kTISPropertyInputSourceID);
+    const bool active = [selectedBundle isEqualToString:bundle.bundleIdentifier] ||
+        [selectedID isEqualToString:[bundle objectForInfoDictionaryKey:@"TISInputSourceID"]];
+    CFRelease(source);
+    return active;
+}
+
 void refreshModeIndicator() {
     if (!modeIndicator) {
         return;
-    }
-
-    TISInputSourceRef source = TISCopyCurrentKeyboardInputSource();
-    NSBundle *bundle = NSBundle.mainBundle;
-    BOOL active = NO;
-    if (source) {
-        NSString *selectedBundle = (__bridge NSString *)TISGetInputSourceProperty(source, kTISPropertyBundleID);
-        NSString *selectedID = (__bridge NSString *)TISGetInputSourceProperty(source, kTISPropertyInputSourceID);
-        active = [selectedBundle isEqualToString:bundle.bundleIdentifier] ||
-                 [selectedID isEqualToString:[bundle objectForInfoDictionaryKey:@"TISInputSourceID"]];
-        CFRelease(source);
     }
 
     NSStatusBarButton *button = modeIndicator.button;
@@ -32,7 +36,7 @@ void refreshModeIndicator() {
     button.toolTip = [NSString stringWithFormat:@"Tkey · %@ (%@)",
                       vietnamese ? @"Tiếng Việt" : @"Tiếng Anh", toggleShortcutLabel()];
     button.accessibilityLabel = button.toolTip;
-    modeIndicator.visible = active;
+    modeIndicator.visible = currentSourceIsTkey();
 }
 
 void scheduleModeIndicatorRefresh() {
@@ -106,6 +110,31 @@ NSString *displayText(const Composition &composition) {
                                  encoding:NSUTF8StringEncoding];
 }
 }
+
+@interface TkeyMenuActions : NSObject
+- (void)quitTkey:(id)sender;
+@end
+
+@implementation TkeyMenuActions
+- (void)quitTkey:(id)sender {
+    if (currentSourceIsTkey()) {
+        TISInputSourceRef layout = TISCopyCurrentASCIICapableKeyboardLayoutInputSource();
+        const OSStatus result = layout ? TISSelectInputSource(layout) : paramErr;
+        if (layout) {
+            CFRelease(layout);
+        }
+        if (result != noErr) {
+            NSAlert *alert = [[NSAlert alloc] init];
+            alert.messageText = @"Chưa thoát được Tkey";
+            alert.informativeText = @"Hãy chọn ABC hoặc một bố cục bàn phím khác trong menu nguồn nhập của macOS.";
+            [alert addButtonWithTitle:@"Đóng"];
+            [alert runModal];
+            return;
+        }
+    }
+    [NSApp terminate:sender];
+}
+@end
 
 @interface VietnameseInputController : IMKInputController
 @end
@@ -403,6 +432,11 @@ int main() {
             [[InputPreferencesMenu alloc] initWithMenu:modeIndicator.menu onChange:^{
                 refreshModeIndicator();
             }];
+        TkeyMenuActions *menuActions __attribute__((objc_precise_lifetime)) = [[TkeyMenuActions alloc] init];
+        [modeIndicator.menu addItem:NSMenuItem.separatorItem];
+        NSMenuItem *quit = [modeIndicator.menu addItemWithTitle:@"Thoát Tkey" action:@selector(quitTkey:)
+                                                 keyEquivalent:@""];
+        quit.target = menuActions;
         CFNotificationCenterRef notifications = CFNotificationCenterGetDistributedCenter();
         CFNotificationCenterAddObserver(notifications, &inputSourceObserver, inputSourceChanged,
                                         kTISNotifySelectedKeyboardInputSourceChanged, nullptr,
@@ -415,6 +449,7 @@ int main() {
         modeIndicator = nil;
         (void)updates;
         (void)preferences;
+        (void)menuActions;
     }
     return 0;
 }
