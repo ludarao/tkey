@@ -36,17 +36,15 @@ cat > "$candidate/Contents/Info.plist" <<'PLIST'
     <key>CFBundleIdentifier</key>
     <string>org.tkey.installer</string>
     <key>CFBundleName</key>
-    <string>Tkey Installer</string>
+    <string>Tkey</string>
     <key>CFBundleDisplayName</key>
-    <string>Tkey Installer</string>
+    <string>Tkey</string>
     <key>CFBundleIconFile</key>
     <string>TkeyIcon.icns</string>
     <key>CFBundlePackageType</key>
     <string>APPL</string>
     <key>LSMinimumSystemVersion</key>
     <string>13.0</string>
-    <key>LSMultipleInstancesProhibited</key>
-    <true/>
     <key>NSHighResolutionCapable</key>
     <true/>
     <key>NSPrincipalClass</key>

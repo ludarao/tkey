@@ -35,9 +35,11 @@ Trong Spotlight, Tkey áp dụng Telex trực tiếp vào truy vấn để giữ
 ### Trình cài Tkey Installer
 
 Chạy `bash build-installer.sh` để tạo `build/Tkey-Installer-<phiên-bản>-macOS.zip` cho Apple Silicon và Intel.
-Giải nén, mở **Tkey Installer**, bấm **Cài Tkey** rồi **Bật Tkey**. Trình cài dùng `~/Library/Input Methods` của tài khoản đang đăng nhập. Nếu macOS chưa chọn được nguồn nhập, bấm **Mở Cài đặt Bàn phím** để chọn Tkey IMK.
+Giải nén, mở **Tkey Installer** và bấm **Cài Tkey**. Trình cài đặt **Tkey.app** vào **Ứng dụng** (`/Applications`). Nếu không có quyền ghi hoặc đã có app khác cùng tên, trình cài dùng thư mục **Ứng dụng** của tài khoản (`~/Applications`). Bộ gõ được cài vào `~/Library/Input Methods`.
 
-Giữ lại **Tkey Installer** để nâng cấp sau này. Khi mở lại trên máy có Tkey, trình cài kiểm tra bản ổn định mới nhất. Chọn **Cập nhật lên…** để tải, xác thực và cài bộ gõ ngay trong cửa sổ. Nếu Tkey đang là nguồn nhập được chọn, trình cài sẽ nạp lại bộ gõ sau khi cập nhật.
+Mở **Tkey** từ **Ứng dụng** để tự chọn và bật bộ gõ. Chọn **Bật Tkey khi đăng nhập vào Mac** nếu muốn tự mở ở những lần đăng nhập sau. Nếu macOS yêu cầu duyệt mục đăng nhập, dùng nút **Mở Mục đăng nhập…** trong Tkey. Nếu macOS chưa chọn được nguồn nhập, bấm **Cài đặt Bàn phím** để thêm và chọn Tkey IMK.
+
+Khi mở, **Tkey** kiểm tra bản ổn định mới nhất. Chọn **Cập nhật lên…** để tải, xác thực và cài bộ gõ ngay trong cửa sổ. Tkey sẽ bật bộ gõ sau khi cài hoặc cập nhật.
 
 Gói build mặc định dùng chữ ký ad-hoc để thử trên máy phát triển. Để phân phối cho người dùng, đặt `GTV_DEVELOPER_ID` và `GTV_NOTARY_PROFILE` trước khi chạy `build-installer.sh`. Script ký và notarize bộ gõ trước khi đóng gói, rồi ký và notarize trình cài.
 
