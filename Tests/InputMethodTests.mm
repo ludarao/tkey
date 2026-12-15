@@ -83,6 +83,13 @@ int main() {
         [controller commitComposition:editor];
         assert([editor.text isEqualToString:@"ter"]);
 
+        editor.text = @"";
+        editor.selectedRange = NSMakeRange(0, 0);
+        auto *chat = [[TestController alloc] init];
+        type(chat, editor, @"ddi nguwoif");
+        assert([editor.text isEqualToString:@"đi người"]);
+        assert(chat.markedText == nil);
+
         editor.text = @"start end";
         editor.selectedRange = NSMakeRange(6, 3);
         type(controller, editor, @"ter");
@@ -92,17 +99,19 @@ int main() {
         editor.selectedRange = NSMakeRange(0, 0);
         auto *fallback = [[TestController alloc] init];
         editor.exposeText = false;
-        type(fallback, editor, @"ter");
-        assert([editor.text isEqualToString:@"ter"]);
+        type(fallback, editor, @"dd");
+        assert([fallback.markedText isEqualToString:@"đ"]);
         [fallback commitComposition:editor];
-        type(fallback, editor, @"Vieetj");
-        assert([fallback.markedText isEqualToString:@"Việt"]);
-        [fallback commitComposition:editor];
-        assert([editor.text isEqualToString:@"terViệt"]);
+        assert([editor.text isEqualToString:@"đ"]);
+        editor.exposeText = true;
+        type(fallback, editor, @" ddi");
+        assert([editor.text isEqualToString:@"đ đi"]);
+        assert([fallback.markedText isEqualToString:@"đ"]);
 
         editor.text = @"";
         editor.selectedRange = NSMakeRange(NSNotFound, 0);
         auto *unknown = [[TestController alloc] init];
+        editor.exposeText = false;
         type(unknown, editor, @"tieengs");
         assert([unknown.markedText isEqualToString:@"tiếng"]);
         [unknown commitComposition:editor];
@@ -140,6 +149,25 @@ int main() {
             editor.selectedRange = NSMakeRange(1, editor.text.length - 1);
             type(query, editor, @"di");
             assert([editor.text isEqualToString:@"đi"]);
+            assert(query.markedText == nil);
+
+            editor.text = @"";
+            editor.selectedRange = NSMakeRange(NSNotFound, NSNotFound);
+            query = [[TestController alloc] init];
+            type(query, editor, @"d");
+            editor.selectedRange = NSMakeRange(1, 0);
+            type(query, editor, @"d");
+            assert([editor.text isEqualToString:@"đ"]);
+            assert(query.markedText == nil);
+
+            editor.text = @"";
+            editor.selectedRange = NSMakeRange(NSNotFound, NSNotFound);
+            query = [[TestController alloc] init];
+            type(query, editor, @"d");
+            editor.text = @"x";
+            editor.selectedRange = NSMakeRange(1, 0);
+            type(query, editor, @"d");
+            assert([editor.text isEqualToString:@"xd"]);
             assert(query.markedText == nil);
         }
 
@@ -310,6 +338,6 @@ int main() {
 
         [NSStatusBar.systemStatusBar removeStatusItem:modeIndicator];
         modeIndicator = nil;
-        puts("Tkey controller tests passed: committed text, caret, selection, fallback, Spotlight, VI/EN indicator, ordinary IMK client with Secure Event Input active, VNI, custom shortcut, literal bracket, tone correction, browser autocomplete, native pass-through, cold-start shortcut and menu toggle");
+        puts("Tkey controller tests passed: committed text, caret, selection, first chat word, fallback, Spotlight, VI/EN indicator, ordinary IMK client with Secure Event Input active, VNI, custom shortcut, literal bracket, tone correction, browser autocomplete, native pass-through, cold-start shortcut and menu toggle");
     }
 }

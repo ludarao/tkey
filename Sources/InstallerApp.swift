@@ -381,19 +381,40 @@ final class InstallerApp: NSObject, NSApplicationDelegate {
     private func selectWhenReady(_ destination: URL) {
         activationAttempts += 1
         _ = TkeyInstaller.select(destination)
-        DispatchQueue.main.asyncAfter(deadline: .now() + .milliseconds(350)) {
-            if TkeyInstaller.isSelected {
-                self.setBusy(false)
-                self.status.stringValue = "Tkey \(self.installedVersion ?? self.bundledVersion) đang bật."
-                self.primary.title = "Xong"
-                self.primary.action = #selector(self.close)
-                self.checkForUpdate()
-            } else if self.activationAttempts < 5 {
-                self.selectWhenReady(destination)
-            } else {
-                self.enableFailed("Đã cài Tkey. Mở Cài đặt Bàn phím rồi thêm và chọn Tkey IMK trong Nguồn nhập.")
-                self.checkForUpdate()
+        // Selecting an already selected source may leave its server stopped after an update.
+        if TkeyInstaller.isSelected && !inputMethodIsRunning(at: destination) {
+            let configuration = NSWorkspace.OpenConfiguration()
+            configuration.activates = false
+            NSWorkspace.shared.openApplication(at: destination, configuration: configuration) { _, _ in
+                DispatchQueue.main.async { self.confirmActivation(destination) }
             }
+        } else {
+            DispatchQueue.main.asyncAfter(deadline: .now() + .milliseconds(350)) {
+                self.confirmActivation(destination)
+            }
+        }
+    }
+
+    private func inputMethodIsRunning(at destination: URL) -> Bool {
+        let path = destination.resolvingSymlinksInPath().path
+        return NSRunningApplication.runningApplications(withBundleIdentifier: TkeyInstaller.bundleID)
+            .contains { !$0.isTerminated && $0.bundleURL?.resolvingSymlinksInPath().path == path }
+    }
+
+    private func confirmActivation(_ destination: URL) {
+        if TkeyInstaller.isSelected && inputMethodIsRunning(at: destination) {
+            setBusy(false)
+            status.stringValue = "Tkey \(installedVersion ?? bundledVersion) đang bật."
+            primary.title = "Xong"
+            primary.action = #selector(close)
+            checkForUpdate()
+        } else if activationAttempts < 5 {
+            DispatchQueue.main.asyncAfter(deadline: .now() + .milliseconds(350)) {
+                self.selectWhenReady(destination)
+            }
+        } else {
+            enableFailed("Đã cài Tkey. Mở Cài đặt Bàn phím rồi thêm và chọn Tkey IMK trong Nguồn nhập.")
+            checkForUpdate()
         }
     }
 

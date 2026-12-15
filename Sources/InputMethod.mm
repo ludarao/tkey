@@ -16,6 +16,7 @@ NSStatusItem *modeIndicator = nil;
 NSMenuItem *modeToggleItem = nil;
 __weak VietnameseInputController *activeController = nil;
 int inputSourceObserver;
+char runningApplicationsObserver;
 
 bool currentSourceIsTkey() {
     TISInputSourceRef source = TISCopyCurrentKeyboardInputSource();
@@ -30,6 +31,16 @@ bool currentSourceIsTkey() {
         [selectedID isEqualToString:[bundle objectForInfoDictionaryKey:@"TISInputSourceID"]];
     CFRelease(source);
     return active;
+}
+
+void quitLegacyTkeyIfSelected() {
+    NSArray<NSRunningApplication *> *legacy =
+        [NSRunningApplication runningApplicationsWithBundleIdentifier:@"org.tkey.inputmethod"];
+    if (legacy.count && currentSourceIsTkey()) {
+        for (NSRunningApplication *app in legacy) {
+            [app terminate];
+        }
+    }
 }
 
 void refreshModeIndicator() {
@@ -57,7 +68,10 @@ void scheduleModeIndicatorRefresh() {
 }
 
 void inputSourceChanged(CFNotificationCenterRef, void *, CFStringRef, const void *, CFDictionaryRef) {
-    scheduleModeIndicatorRefresh();
+    dispatch_async(dispatch_get_main_queue(), ^{
+        refreshModeIndicator();
+        quitLegacyTkeyIfSelected();
+    });
 }
 
 bool isSpotlightClient(NSString *bundleID) {
@@ -120,6 +134,20 @@ NSString *displayText(const Composition &composition) {
                                  encoding:NSUTF8StringEncoding];
 }
 }
+
+@interface LegacyTkeyObserver : NSObject
+@end
+
+@implementation LegacyTkeyObserver
+- (void)observeValueForKeyPath:(NSString *)keyPath ofObject:(id)object
+                       change:(NSDictionary *)change context:(void *)context {
+    if (context == &runningApplicationsObserver) {
+        dispatch_async(dispatch_get_main_queue(), ^{ quitLegacyTkeyIfSelected(); });
+        return;
+    }
+    [super observeValueForKeyPath:keyPath ofObject:object change:change context:context];
+}
+@end
 
 @interface TkeyMenuActions : NSObject
 - (instancetype)initWithMenu:(NSMenu *)menu;
@@ -202,7 +230,7 @@ NSString *displayText(const Composition &composition) {
     if (_usesMarkedText) {
         id<IMKTextInput> client = sender;
         NSString *text = displayText(_composition);
-        _composition.reset();
+        [self discardComposition];
         [client insertText:text replacementRange:NSMakeRange(NSNotFound, 0)];
     } else {
         _composition.reset();
@@ -282,10 +310,20 @@ NSString *displayText(const Composition &composition) {
     const BOOL directOnly = spotlight || isBrowserClient(bundleID);
     const NSRange selection = [client selectedRange];
     NSString *before = displayText(_composition);
+    NSString *verifiedPrefix = nil;
     if (!validSelection(selection)) {
+        // An empty browser field may report its first range only after a native
+        // key. Keep a provisional literal prefix without changing the field.
+        if (directOnly && !spotlight && !backspace && ![self isVniDigit:letter] &&
+            (!before.length || _committedWordEnd == NSNotFound)) {
+            [self typeKey:letter event:event];
+            if ([displayText(_composition) isEqualToString:
+                    [before stringByAppendingString:event.characters]]) {
+                _committedWordEnd = NSNotFound;
+                return NO;
+            }
+        }
         [self discardComposition];
-        // The address/search field may ignore marked text while changing its
-        // inline suggestion. Leave its native keys available until it reports a range.
         if (directOnly) {
             return NO;
         }
@@ -294,6 +332,14 @@ NSString *displayText(const Composition &composition) {
             return NO;
         }
         return [self handleMarkedKey:letter backspace:backspace event:event client:client];
+    }
+    if (before.length && _committedWordEnd == NSNotFound && selection.location >= before.length) {
+        const NSRange prefix = NSMakeRange(selection.location - before.length, before.length);
+        NSString *actual = [client attributedSubstringFromRange:prefix].string;
+        if ([actual isEqualToString:before]) {
+            verifiedPrefix = actual;
+            _committedWordEnd = selection.location;
+        }
     }
     if (before.length && (selection.location != _committedWordEnd ||
         selection.location < before.length || (selection.length && !directOnly))) {
@@ -304,6 +350,13 @@ NSString *displayText(const Composition &composition) {
     }
     if (!before.length && [self isVniDigit:letter]) {
         return NO;
+    }
+    if (!before.length && !backspace && !directOnly && selection.location == 0 && !selection.length &&
+        ![client attributedSubstringFromRange:selection]) {
+        // Some chat clients report a caret at zero but cannot expose its text
+        // range. Start composing before the first letter goes to the client.
+        _usesMarkedText = YES;
+        return [self handleMarkedKey:letter backspace:NO event:event client:client];
     }
     if (backspace) {
         if (!before.length || selection.length) {
@@ -335,7 +388,7 @@ NSString *displayText(const Composition &composition) {
     }
 
     NSRange wordRange = NSMakeRange(start, before.length);
-    NSString *actual = before.length ? [client attributedSubstringFromRange:wordRange].string : @"";
+    NSString *actual = before.length ? (verifiedPrefix ?: [client attributedSubstringFromRange:wordRange].string) : @"";
     // A client can still return the exact pre-edit text after a committed edit.
     // Accept that readback only for the same range on the immediately following key.
     const BOOL previousReadback = (!selection.length || spotlight) && _previousCommittedEditText != nil &&
@@ -460,8 +513,15 @@ int main() {
         CFNotificationCenterAddObserver(notifications, &inputSourceObserver, inputSourceChanged,
                                         kTISNotifySelectedKeyboardInputSourceChanged, nullptr,
                                         CFNotificationSuspensionBehaviorDeliverImmediately);
+        // The legacy app is an LSUIElement agent, so workspace launch notifications omit it.
+        NSWorkspace *workspace = NSWorkspace.sharedWorkspace;
+        LegacyTkeyObserver *legacyObserver = [[LegacyTkeyObserver alloc] init];
+        [workspace addObserver:legacyObserver forKeyPath:@"runningApplications"
+                       options:NSKeyValueObservingOptionInitial context:&runningApplicationsObserver];
         refreshModeIndicator();
         [application run];
+        [workspace removeObserver:legacyObserver forKeyPath:@"runningApplications"
+                          context:&runningApplicationsObserver];
         CFNotificationCenterRemoveObserver(notifications, &inputSourceObserver,
                                            kTISNotifySelectedKeyboardInputSourceChanged, nullptr);
         [NSStatusBar.systemStatusBar removeStatusItem:modeIndicator];

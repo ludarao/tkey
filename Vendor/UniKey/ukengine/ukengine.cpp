@@ -1412,6 +1412,11 @@ int UkEngine::appendVowel(UkKeyEvent & ev)
                 newVs = lookupVSeq(VSeqList[vs].v[0], canSym);
         }
 
+        // Completing ưo with i/u creates ươi/ươu, just as a final consonant completes ươ.
+        autoCompleted = newVs == vs_uhoi || newVs == vs_uhou;
+        if (autoCompleted)
+            newVs = newVs == vs_uhoi ? vs_uhohi : vs_uhohu;
+
         if (newVs != vs_nil && prev.form == vnw_cv) {
             cs = m_buffer[m_current - 1 - prev.c1Offset].cseq;
             if (!isValidCV(cs, newVs))
@@ -1424,6 +1429,12 @@ int UkEngine::appendVowel(UkKeyEvent & ev)
             break;
         }
     
+        if (autoCompleted) {
+            markChange(m_current - 1);
+            prev.vnSym = vnl_oh;
+            prev.vseq = vs_uhoh;
+        }
+
         entry.form = prev.form;
         if (prev.form == vnw_cv)
             entry.c1Offset = prev.c1Offset + 1;

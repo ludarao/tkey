@@ -46,6 +46,23 @@ int main() {
     type(word, "terr");
     assert(word.text() == "ter");
 
+    for (const std::string keys : {"nguwoif", "nguwfoi", "nguowif"}) {
+        word.reset();
+        type(word, keys);
+        assert(word.text() == "người");
+        word.backspace();
+        assert(word.text() == "ngườ");
+    }
+    word.reset();
+    type(word, "NUWOWIS");
+    assert(word.text() == "NƯỚI");
+    word.reset();
+    type(word, "ruwouj");
+    assert(word.text() == "rượu");
+    word.reset();
+    type(word, "dduwowngf");
+    assert(word.text() == "đường");
+
     word.reset();
     const std::string longPrefix(260, 'b');
     type(word, longPrefix + "ter");

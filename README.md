@@ -1,6 +1,6 @@
 # Tkey
 
-Tkey là bộ gõ Telex và VNI cho macOS 13 trở lên, dùng lõi UniKey. **Tkey IMK** là bản ưu tiên phát triển và có trình tự cập nhật. Không chạy đồng thời hai bản vì chúng dùng chung phím tắt.
+Tkey là bộ gõ Telex và VNI cho macOS 13 trở lên, dùng lõi UniKey. **Tkey IMK** là bản ưu tiên phát triển và có trình tự cập nhật. Khi chọn **Tkey IMK**, bộ gõ tự thoát bản Tkey chạy nền cũ nếu đang mở để chỉ hiện một chỉ báo VI/EN và tránh trùng phím tắt.
 
 ## Tkey.app chạy nền (bản cũ, 0.4.0)
 
