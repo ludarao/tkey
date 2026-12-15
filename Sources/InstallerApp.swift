@@ -20,7 +20,12 @@ final class InstallerApp: NSObject, NSApplicationDelegate {
     private let loginMessage = NSTextField(wrappingLabelWithString: "")
     private let updateMessage = NSTextField(wrappingLabelWithString: "")
     private var activationAttempts = 0
-    private var installedManager: Bool { TkeyInstaller.isInstalledManager(Bundle.main.bundleURL) }
+    private let managesTkey = Bundle.main.bundleIdentifier == TkeyInstaller.managerID
+    private var installedManagerURL: URL?
+    private var bundledManagerURL: URL {
+        let bundle = Bundle.main.bundleURL
+        return managesTkey ? bundle : bundle.appendingPathComponent("Contents/Helpers/\(TkeyInstaller.managerName)")
+    }
     private let destination = TkeyInstaller.destination
     private let bundledVersion = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? ""
     private var availableUpdate: [String: String]?
@@ -51,7 +56,7 @@ final class InstallerApp: NSObject, NSApplicationDelegate {
         icon.widthAnchor.constraint(equalToConstant: 58).isActive = true
         icon.heightAnchor.constraint(equalToConstant: 58).isActive = true
 
-        let title = NSTextField(labelWithString: installedManager ? "Tkey" : "Cài Tkey")
+        let title = NSTextField(labelWithString: managesTkey ? "Tkey" : "Cài Tkey")
         title.font = .systemFont(ofSize: 24, weight: .semibold)
         let subtitle = NSTextField(labelWithString: "Trình cài \(bundledVersion)  ·  Telex và VNI Windows")
         subtitle.textColor = .secondaryLabelColor
@@ -87,7 +92,7 @@ final class InstallerApp: NSObject, NSApplicationDelegate {
         let content = NSView()
         window.contentView = content
         let loginControls = vertical([loginCheckbox, loginMessage, loginSettings], spacing: 6)
-        loginControls.isHidden = !installedManager
+        loginControls.isHidden = !managesTkey
         let layout = vertical([header, status, actions, updateMessage, loginControls], spacing: 16)
         layout.alignment = .leading
         layout.translatesAutoresizingMaskIntoConstraints = false
@@ -110,7 +115,7 @@ final class InstallerApp: NSObject, NSApplicationDelegate {
         appItem.submenu = appMenu
         menu.addItem(appItem)
         NSApp.mainMenu = menu
-        window.title = installedManager ? "Tkey" : "Tkey Installer"
+        window.title = managesTkey ? "Tkey" : "Tkey Installer"
         refreshInstalledActions()
         window.center()
         window.makeKeyAndOrderFront(nil)
@@ -119,19 +124,19 @@ final class InstallerApp: NSObject, NSApplicationDelegate {
         } else {
             NSApp.activate(ignoringOtherApps: true)
         }
-        if installedManager {
+        if managesTkey {
             refreshLoginItem()
             advance()
         }
     }
 
     func applicationDidBecomeActive(_ notification: Notification) {
-        if installedManager { refreshLoginItem() }
+        if managesTkey { refreshLoginItem() }
     }
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows: Bool) -> Bool {
         window.makeKeyAndOrderFront(nil)
-        if installedManager && !busy { advance() }
+        if managesTkey && !busy { advance() }
         return true
     }
 
@@ -147,7 +152,7 @@ final class InstallerApp: NSObject, NSApplicationDelegate {
         busy = value
         primary.isEnabled = !value
         settings.isEnabled = !value
-        if installedManager { refreshLoginItem() }
+        if managesTkey { refreshLoginItem() }
         updateButton.isEnabled = !value && !checking
         window.standardWindowButton(.closeButton)?.isEnabled = !value
         if value { progress.startAnimation(nil) } else { progress.stopAnimation(nil) }
@@ -158,7 +163,7 @@ final class InstallerApp: NSObject, NSApplicationDelegate {
         updateButton.title = "Kiểm tra cập nhật…"
         updateMessage.isHidden = true
         availableUpdate = nil
-        guard installedManager, let version = installedVersion else {
+        guard managesTkey, let version = installedVersion else {
             primary.title = "Cài Tkey"
             updateButton.isHidden = true
             settings.isHidden = true
@@ -175,7 +180,7 @@ final class InstallerApp: NSObject, NSApplicationDelegate {
 
     @objc private func advance() {
         guard !busy else { return }
-        if !installedManager {
+        if !managesTkey && installedManagerURL == nil {
             installManager()
         } else if hasNewerBundledVersion {
             install()
@@ -193,7 +198,7 @@ final class InstallerApp: NSObject, NSApplicationDelegate {
     }
 
     private func checkForUpdate() {
-        guard !checking, !busy, let currentVersion = installedVersion else { return }
+        guard managesTkey, !checking, !busy, let currentVersion = installedVersion else { return }
         let version = hasNewerBundledVersion ? bundledVersion : currentVersion
         checking = true
         updateButton.isEnabled = false
@@ -230,14 +235,17 @@ final class InstallerApp: NSObject, NSApplicationDelegate {
         }
         setBusy(true)
         status.stringValue = "Đang cài Tkey vào Ứng dụng…"
-        let source = Bundle.main.bundleURL
+        let source = bundledManagerURL
         let version = bundledVersion
         DispatchQueue.global(qos: .userInitiated).async {
             let result = Result { try TkeyInstaller.installManager(from: source, version: version) }
             DispatchQueue.main.async {
                 switch result {
                 case .success(let installed):
-                    self.openInstalledManager(at: installed)
+                    self.installedManagerURL = installed
+                    self.settings.isHidden = false
+                    self.setBusy(false)
+                    self.advance()
                 case .failure(let error):
                     self.setBusy(false)
                     self.status.stringValue = "Chưa cài được Tkey. \(error.localizedDescription)"
@@ -246,19 +254,9 @@ final class InstallerApp: NSObject, NSApplicationDelegate {
         }
     }
 
-    private func openInstalledManager(at installed: URL) {
-        let configuration = NSWorkspace.OpenConfiguration()
-        configuration.createsNewApplicationInstance = true
-        NSWorkspace.shared.openApplication(at: installed, configuration: configuration) { _, error in
-            DispatchQueue.main.async {
-                if error != nil {
-                    self.setBusy(false)
-                    self.status.stringValue = "Đã cài Tkey. Mở Tkey.app trong Ứng dụng để bật bộ gõ."
-                    NSWorkspace.shared.activateFileViewerSelecting([installed])
-                } else {
-                    NSApp.terminate(nil)
-                }
-            }
+    @objc private func revealInstalledManager() {
+        if let installedManagerURL {
+            NSWorkspace.shared.activateFileViewerSelecting([installedManagerURL])
         }
     }
 
@@ -273,7 +271,7 @@ final class InstallerApp: NSObject, NSApplicationDelegate {
     }
 
     @objc private func changeLoginItem() {
-        guard installedManager else { return }
+        guard managesTkey else { return }
         let enable = loginCheckbox.state == .on
         let service = SMAppService.mainApp
         defer { refreshLoginItem() }
@@ -303,7 +301,7 @@ final class InstallerApp: NSObject, NSApplicationDelegate {
     }
 
     private func install() {
-        let payload = Bundle.main.bundleURL.appendingPathComponent("Contents/Helpers/\(TkeyInstaller.appName)")
+        let payload = bundledManagerURL.appendingPathComponent("Contents/Helpers/\(TkeyInstaller.appName)")
         guard !bundledVersion.isEmpty else {
             status.stringValue = "Không đọc được phiên bản trong trình cài."
             return
@@ -349,7 +347,7 @@ final class InstallerApp: NSObject, NSApplicationDelegate {
     }
 
     private func finishedInstall() {
-        refreshInstalledActions()
+        if managesTkey { refreshInstalledActions() }
         enable(destination)
     }
 
@@ -405,9 +403,15 @@ final class InstallerApp: NSObject, NSApplicationDelegate {
         if TkeyInstaller.isSelected && inputMethodIsRunning(at: destination) {
             setBusy(false)
             status.stringValue = "Tkey \(installedVersion ?? bundledVersion) đang bật."
-            primary.title = "Xong"
-            primary.action = #selector(close)
-            checkForUpdate()
+            if installedManagerURL != nil {
+                status.stringValue += " Mở Tkey.app trong Ứng dụng để chỉnh tuỳ chọn và cập nhật."
+                primary.title = "Hiện Tkey trong Ứng dụng"
+                primary.action = #selector(revealInstalledManager)
+            } else {
+                primary.title = "Xong"
+                primary.action = #selector(close)
+                checkForUpdate()
+            }
         } else if activationAttempts < 5 {
             DispatchQueue.main.asyncAfter(deadline: .now() + .milliseconds(350)) {
                 self.selectWhenReady(destination)

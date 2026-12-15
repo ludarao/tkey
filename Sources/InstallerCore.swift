@@ -16,12 +16,6 @@ enum TkeyInstaller {
         }
     }
 
-    static func isInstalledManager(_ bundle: URL) -> Bool {
-        applicationsDirectories.contains {
-            $0.appendingPathComponent(managerName).resolvingSymlinksInPath().path == bundle.resolvingSymlinksInPath().path
-        }
-    }
-
     enum InstallError: LocalizedError {
         case invalidPayload
         case unexpectedDestination

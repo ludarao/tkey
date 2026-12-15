@@ -19,9 +19,11 @@ stage="$(mktemp -d 'build/.installer.XXXXXXXX')"
 trap '/bin/rm -r -- "$stage"' EXIT
 candidate="$stage/Tkey Installer.app"
 installer='build/Tkey Installer.app'
+manager="$candidate/Contents/Helpers/Tkey.app"
 binary="$candidate/Contents/MacOS/TkeyInstaller"
-mkdir -p "$candidate/Contents/MacOS" "$candidate/Contents/Helpers" "$candidate/Contents/Resources"
-/usr/bin/ditto "$payload" "$candidate/Contents/Helpers/Tkey IMK.app"
+mkdir -p "$candidate/Contents/MacOS" "$candidate/Contents/Resources"
+mkdir -p "$manager/Contents/MacOS" "$manager/Contents/Helpers" "$manager/Contents/Resources"
+/usr/bin/ditto "$payload" "$manager/Contents/Helpers/Tkey IMK.app"
 cp Resources/TkeyIcon.icns "$candidate/Contents/Resources/"
 
 cat > "$candidate/Contents/Info.plist" <<'PLIST'
@@ -64,6 +66,11 @@ for architecture in arm64 x86_64; do
     "$stage/update-$architecture.o" -lc++ -larchive -framework Security -o "$stage/installer-$architecture"
 done
 /usr/bin/xcrun lipo -create "$stage/installer-arm64" "$stage/installer-x86_64" -output "$binary"
+cp "$binary" "$manager/Contents/MacOS/"
+cp "$candidate/Contents/Info.plist" "$manager/Contents/"
+cp Resources/TkeyIcon.icns "$manager/Contents/Resources/"
+/usr/bin/plutil -replace CFBundleIdentifier -string org.tkey.setup "$candidate/Contents/Info.plist"
+/usr/bin/plutil -replace CFBundleDisplayName -string 'Tkey Installer' "$candidate/Contents/Info.plist"
 
 notarize() {
   local item="$1"
@@ -74,14 +81,22 @@ notarize() {
   /usr/bin/xcrun stapler validate "$item"
 }
 
+sign() {
+  if [[ -n "${GTV_DEVELOPER_ID:-}" ]]; then
+    /usr/bin/codesign --force --options runtime --timestamp --sign "$GTV_DEVELOPER_ID" "$1"
+  else
+    /usr/bin/codesign --force --sign - "$1"
+  fi
+}
+
 if [[ -n "${GTV_NOTARY_PROFILE:-}" ]]; then
-  notarize "$candidate/Contents/Helpers/Tkey IMK.app" "$stage/payload-notary.zip"
+  notarize "$manager/Contents/Helpers/Tkey IMK.app" "$stage/payload-notary.zip"
 fi
-if [[ -n "${GTV_DEVELOPER_ID:-}" ]]; then
-  /usr/bin/codesign --force --options runtime --timestamp --sign "$GTV_DEVELOPER_ID" "$candidate"
-else
-  /usr/bin/codesign --force --sign - "$candidate"
+sign "$manager"
+if [[ -n "${GTV_NOTARY_PROFILE:-}" ]]; then
+  notarize "$manager" "$stage/manager-notary.zip"
 fi
+sign "$candidate"
 if [[ -n "${GTV_NOTARY_PROFILE:-}" ]]; then
   notarize "$candidate" "$stage/installer-notary.zip"
 fi

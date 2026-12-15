@@ -35,7 +35,7 @@ Trong Spotlight, Tkey áp dụng Telex trực tiếp vào truy vấn để giữ
 ### Trình cài Tkey Installer
 
 Chạy `bash build-installer.sh` để tạo `build/Tkey-Installer-<phiên-bản>-macOS.zip` cho Apple Silicon và Intel.
-Giải nén, mở **Tkey Installer** và bấm **Cài Tkey**. Trình cài đặt **Tkey.app** vào **Ứng dụng** (`/Applications`). Nếu không có quyền ghi hoặc đã có app khác cùng tên, trình cài dùng thư mục **Ứng dụng** của tài khoản (`~/Applications`). Bộ gõ được cài vào `~/Library/Input Methods`.
+Giải nén, mở **Tkey Installer** và bấm **Cài Tkey**. Trình cài đặt **Tkey.app** vào **Ứng dụng** (`/Applications`). Nếu không có quyền ghi hoặc đã có app khác cùng tên, trình cài dùng thư mục **Ứng dụng** của tài khoản (`~/Applications`). Bộ gõ được cài vào `~/Library/Input Methods`. Trình cài tự bật bộ gõ và báo kết quả ngay trong cửa sổ. Bấm **Hiện Tkey trong Ứng dụng** để tìm app quản lý Tkey.
 
 Mở **Tkey** từ **Ứng dụng** để tự chọn và bật bộ gõ. Chọn **Bật Tkey khi đăng nhập vào Mac** nếu muốn tự mở ở những lần đăng nhập sau. Nếu macOS yêu cầu duyệt mục đăng nhập, dùng nút **Mở Mục đăng nhập…** trong Tkey. Nếu macOS chưa chọn được nguồn nhập, bấm **Cài đặt Bàn phím** để thêm và chọn Tkey IMK.
 
